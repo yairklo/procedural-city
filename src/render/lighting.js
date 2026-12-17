@@ -22,8 +22,8 @@ export function sunDirection({ elevationDeg, azimuthDeg } = SUN) {
 const LOOK = {
   day: {
     background: new THREE.Color(0x9fc3dc), fog: new THREE.Color(0xdccfb8), fogNear: 300, fogFar: 3000,
-    hemiSky: new THREE.Color(0x87ceeb), hemiGround: new THREE.Color(0xd2b48c), hemi: 0.4,
-    sun: new THREE.Color(0xffddb0), sunIntensity: 3.8, env: 0.2, exposure: 0.78,
+    hemiSky: new THREE.Color(0x87ceeb), hemiGround: new THREE.Color(0xd2b48c), hemi: 0.68,
+    sun: new THREE.Color(0xffddb0), sunIntensity: 3.8, env: 0.31, exposure: 0.78,
   },
   night: {
     // Moonlight from above, warm light-pollution bounce from below, orange-brown city haze.

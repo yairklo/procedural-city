@@ -114,7 +114,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && !freeCam.enabled) boostQueued = true; // debug super-jump to reach rooftops
   if (e.code === 'KeyH') showHelp = !showHelp;
 });
-let showHelp = true;
+let showHelp = false;
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
@@ -425,6 +425,10 @@ function updateHud(dt) {
   const touched = touching ? world.buildingById(touching.ref) : null;
   const locked = document.pointerLockElement === renderer.domElement;
 
+  if (!showHelp) {
+    hud.innerHTML = `<strong>${world.name}　/　${place?.name ?? 'City'}</strong><div class="street">${where}</div><span class="dim">H Controls　 B Stats　 T Travel　 N Night</span><small>${world.attribution}</small>`;
+    return;
+  }
   hud.innerHTML =
     `<strong>${world.name}</strong>${place ? ` <span class="dim">· ${place.name}</span>` : ''}\n` +
     `<span class="dim">at</span> ${where}  <span class="dim">${(p.y + world.terrain.datum).toFixed(0)} m ASL</span>\n` +

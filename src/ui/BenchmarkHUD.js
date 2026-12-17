@@ -9,7 +9,8 @@ export class BenchmarkHUD {
     this.el = document.createElement('div');
     this.el.className = 'bench-hud';
     parent.appendChild(this.el);
-    this.visible = true;
+    this.visible = false;
+    this.el.style.display = 'none';
     this._frames = 0;
     this._time = 0;
     this._worst = 0;

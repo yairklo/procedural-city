@@ -100,3 +100,9 @@ body {
   width: 100%;
   height: 100%;
 }
+
+#hud {background:#121b20d9; border-left:3px solid #deb274; padding:12px 16px}
+#hud strong {font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:#f2cb90}
+#hud .street {font: 22px/1.6 Georgia,serif}
+#hud .dim {color:#cfdae0}
+#hud small {position:fixed;bottom:0;right:0;background:#111b; padding:3px 6px;max-width:58vw}
