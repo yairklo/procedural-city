@@ -171,6 +171,13 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
    * y0: dark interiors in 3.2 m bays, a sign board and a roll-up shutter box over each, shelves
    * of goods inside. Returns the bay centres (for stalls).
    */
+  const vendors=[];
+  function staff(x,y,z,ry,seed){
+    const u=hash(seed,62);
+    vendors.push({x:x+Math.sin(ry)*.32,y:y+.04,z:z+Math.cos(ry)*.32,yaw:ry,
+      scale:.93+.11*u,girth:.93+.23*hash(seed,11),skin:hash(seed,17),hair:hash(seed,88),
+      phase:hash(seed,54)*6.28,color:[0xefe5cf,0xd6e1e1,0x668396,0x953627][Math.floor(u*4)],lower:0x253343});
+  }
   const art = marketArt();
   const shopfronts = (m, ax, az, bx, bz, nx, nz, y0, top = 2.9, bay = 3.2) => {
     const L = Math.hypot(bx - ax, bz - az);
@@ -256,9 +263,12 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
       for (const b of bays) {
         const h = hash(b.x * 0.37, b.z * 0.73);
         const ry = Math.atan2(nx, nz);
-        const x = b.x + nx * 0.05, z = b.z + nz * 0.05, y = ground(x + nx, z + nz);
+        const staffed = h < .67 && b.w>2.2;
+        const offset=staffed?.66:.05;
+        const x=b.x+nx*offset,z=b.z+nz*offset,y=ground(x+nx,z+nz);
+        if(staffed) staff(b.x,ground(b.x+nx*.32,b.z+nz*.32),b.z,ry,b.x+b.z);
         kit.stall(x, y, z, ry, marketKind(h), { width: Math.min(2.9, b.w - 0.2), seed: b.x * 3.1 + b.z });
-        stallBox(x, y, z, ry, Math.min(2.9, b.w - 0.2), 0.95, 0.95, 'market-stall');
+        stallBox(b.x, y, b.z, ry, Math.min(2.9, b.w - 0.2), 0.95+offset, 0.95, 'market-stall');
         stats.stalls++;
       }
     }
@@ -806,7 +816,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     material,
     goodsMaterial,
     stats,
-    busyZones,
+    busyZones, vendors,
     update(position){ fruit?.update(position); },
     dispose() {
       collision?.removeGroup?.(COLLISION_GROUP);

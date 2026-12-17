@@ -1,3 +1,4 @@
+import { ResidentCrowd } from './city/ResidentMotion.js';
 import * as THREE from 'three';
 import { TileWorld } from './world/TileWorld.js';
 import { WorkerCellBackend } from './world/cellBackends.js';
@@ -314,6 +315,11 @@ async function loadWorld() {
   if (sitesLayer?.busyZones) pedestrians.setBusyZones(sitesLayer.busyZones);
   traffic = new TrafficSystem({ collision: world.collision, uniforms: world.uniforms, environment: scene.environment });
   traffic.setPoolMaterial(world.materials.pool);
+  const residents = new ResidentCrowd(sitesLayer?.vendors);
+  pedestrians.residents=residents;
+  lighting.setupMaterial(residents.material);
+  for(const mesh of residents.parts) lighting.nearShadowsOnly(mesh,1);
+  scene.add(residents.group);
   lighting.setupMaterial(pedestrians.mesh.material);
   lighting.nearShadowsOnly(pedestrians.mesh);
   scene.add(pedestrians.mesh, traffic.group);

@@ -396,11 +396,14 @@ export class PedestrianSystem {
     const r2 = this.o.radius * this.o.radius;
     const p = camera.position;
     let n = 0;
+    this.residents?.begin(camera,time);
+    let close=0;
     const riggedAgents = this.rigged ? this.rigged.assign(this.agents, camera) : null;
     for (const a of this.agents) {
       const dx = a.x - p.x, dz = a.z - p.z;
       if (dx * dx + dz * dz > r2) continue;
       if (riggedAgents?.has(a)) continue; // drawn as a rigged model
+      if(this.residents?.add(a)){close++; continue;}
       // Agent yaw points the model's -Z along the walk (see _placeLeader); the mannequin and the
       // rigged model face +Z, so turn them half a circle.
       this._q.setFromAxisAngle(this._up, a.yaw + Math.PI);
@@ -415,7 +418,8 @@ export class PedestrianSystem {
       n++;
     }
     mesh.count = n;
-    this.visible = n + (riggedAgents ? riggedAgents.size : 0);
+    this.residents?.end();
+    this.visible = n + close + (riggedAgents ? riggedAgents.size : 0);
     this.rigged?.update(time);
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -433,6 +437,7 @@ export class PedestrianSystem {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     this.mesh.customDepthMaterial?.dispose();
+    this.residents?.dispose();
     this.rigged?.dispose();
     this.mesh.dispose();
   }
