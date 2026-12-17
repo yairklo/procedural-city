@@ -20,7 +20,13 @@ vec3 poseResident(vec3 p){
   float pace=aPose.y;
   float tm=crowdTime+aPose.z;
   float breathing=sin(2.18*tm);
-  float vendor=aPose.w;
+  float vendor=max(0.,aPose.w);
+  float sitting=step(aPose.w,-.5);
+  if(sitting>.5){
+    if(aJoint==3.||aJoint==5.) p=pitchAt(p,vec3(0.,.46,0.),1.48);
+    if(aJoint>=2.&&aJoint<=5.) p=pitchAt(p,vec3(0.,.87,0.),-1.48);
+    if(aJoint==7.||aJoint==9.) p=pitchAt(p,vec3(0.,1.17,0.),-.73);
+  }
   float serve=smoothstep(.06,.96,sin(tm*1.35));
   float glance=sin(tm*.83)*sin(tm*.53);
   float side=aJoint==2. || aJoint==3. || aJoint==6. || aJoint==7. ? -1. : 1.;
@@ -49,6 +55,7 @@ vec3 poseResident(vec3 p){
   }
   p.x+=.028*pace*cos(phase)+.024*vendor*sin(tm);
   p.y+=.021*pace*cos(phase*2.);
+  p.y-=.25*sitting;
   return p;
 }
 `;
@@ -117,6 +124,9 @@ export class ResidentCrowd {
     this.clock.value = time;
     this.camera = camera.position;
     for (const m of this.parts) m.count = 0;
+    for (const cell of this.cells?.values() ?? []) {
+      if (cell.level === 'near') for (const a of cell.data?.visitors ?? []) this.add(a);
+    }
     for (const a of this.vendors) this.add(a, true);
   }
 
@@ -134,7 +144,7 @@ export class ResidentCrowd {
     const speed = vendor ? 0 : a.moving / a.scale;
     a.cycle = (a.cycle ?? a.phase) + dt * speed * 4.45;
     a.pace = THREE.MathUtils.damp(a.pace ?? 0, Math.min(1.28, speed * 0.74), 12, dt);
-    attrs.aPose.setXYZW(i, a.cycle, a.pace, a.phase, vendor ? 1 : 0);
+    attrs.aPose.setXYZW(i, a.cycle, a.pace, a.phase, vendor ? 1 : a.seated ? -1 : 0);
     const c = this.color.setHex(a.color);
     attrs.aOutfit.setXYZW(i, c.r, c.g, c.b, a.skin);
     c.setHex(a.lower);

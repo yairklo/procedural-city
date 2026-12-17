@@ -29,7 +29,7 @@ export function nearLine(a, x, z, radius) {
 
 // A reusable local frame for compound street assets. Parts are baked once,
 // with face normals and linear vertex colours, then repeated as instances.
-function assembly() {
+export function assembly() {
   const parts = [];
   function add(g, hex) {
     g.deleteAttribute('uv');

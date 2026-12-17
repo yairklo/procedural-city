@@ -91,6 +91,17 @@ async function init(debug) {
     ['Etz Haim · עץ חיים',31.784122,35.2130172,Math.PI+.254],
   ]) destinations.push({label,group:'Start',exact:true,...world.projection.project(lat,lon),heading});
 
+  for(const [label,lat,lon,heading=Math.PI] of [
+    ['Old Katamon · גן נילי',31.7675499,35.2075636],
+    ['Old Katamon · כובשי קטמון',31.7670444,35.210148,-.46],
+    ['Talbiya · גן השושנים',31.7680756,35.2197217],
+    ['Rehavia · גן טיכו',31.7713257,35.2125514],
+    ['Rehavia · בן מימון',31.7736619,35.2130571,-1.7],
+    ['Independence Park · גן העצמאות',31.7778148,35.2190261],
+    ['Liberty Bell Park · גן הפעמון',31.7695488,35.2228484],
+    ['Sacher Park · גן סאקר',31.7810762,35.2074288],
+  ]) destinations.push({label,group:'Garden walks',exact:true,...world.projection.project(lat,lon),heading});
+
   // Old City landmarks: stand a little way off, facing the landmark.
   try {
     const lm = await loadJson(`${DATA}landmarks.json`);

@@ -1,3 +1,5 @@
+import { gardenModels } from './GardenKit.js';
+import { gardenPlan, neighbourhood } from './Gardens.js';
 import { cafeGeometry, retailCorridor, balconies, balconyGeometry } from './Boulevard.js';
 import { archGeometry, bazaarAtlas, shopLevel, wallFittings } from './Bazaar.js';
 // City generator built from real OpenStreetMap data.
@@ -295,7 +297,11 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     if (!keep('building', centroid.x, centroid.z)) continue;
     const tags = src.tags ?? {};
     const area0 = lowRise.length ? lowRise.find((a) => pointInRings(a.rings, centroid.x, centroid.z)) : null;
-    const h = resolveHeight(tags, area, src.id, area0 ? area0.o : o);
+    const location = proj.unproject(centroid.x,centroid.z);
+    const district = neighbourhood(location.lat,location.lon);
+    const residential = district && ['apartments','house','residential','detached','yes'].includes(tags.building) &&
+      !tags.amenity && !tags.shop && !tags.tourism && area<920;
+    const h = resolveHeight(tags, area, src.id, area0 ? area0.o : residential ? {...o,defaultFloorsMin:2,defaultFloorsMax:4} : o);
     if (h.source !== 'default') heightFromOsm++;
 
     const box = ringsBounds(rings);
@@ -317,7 +323,9 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     const street = tags['addr:street'];
     const retail = !canopy && cls==='ordinary' && area>=TINY_AREA && area0?.shops!==false && ![1,2].includes(area0?.style) &&
       (street==='יפו' || street==='Jaffa' || nearJaffa(centroid.x,centroid.z,22));
-    const roof = !canopy && PITCHED_ROOFS.has(tags['roof:shape']) && area <= (area0 ? area0.o : o).tileRoofMaxArea && h.floors <= o.tileRoofMaxFloors
+    const inferredTile = residential && !tags['roof:shape'] && area<320 &&
+      hashString('tiles/'+src.id)/4294967296 < (district==='katamon' ? .48 : .23);
+    const roof = !canopy && (inferredTile || PITCHED_ROOFS.has(tags['roof:shape'])) && area <= (area0 ? area0.o : o).tileRoofMaxArea && h.floors <= o.tileRoofMaxFloors
       ? hipRoof(rings[0], area, topY, o, styleRng)
       : null;
     const building = {
@@ -344,8 +352,8 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
       color: canopy ? COLORS.canopy : stone,
       // Facade shader inputs: (random seed, window density, ground-floor shops, ground-floor Y).
       // Window density: none on monuments, sparse on religious buildings and sheds.
-      retail,
-      facade: [styleRng.next(), canopy || h.floors < 1 || cls === 'monument' ? 0 : cls === 'religious' || SMALL_TYPES.has(tags.building) || area < TINY_AREA ? 0.3 : (area0?.windows ?? 1), canopy ? 0 : retail ? 7 : shop + 2 * (area0?.style ?? 0), ground.min],
+      retail, district: residential?district:null,
+      facade: [styleRng.next(), canopy || h.floors < 1 || cls === 'monument' ? 0 : cls === 'religious' || SMALL_TYPES.has(tags.building) || area < TINY_AREA ? 0.3 : (area0?.windows ?? 1), canopy ? 0 : retail ? 7 : residential && area0?.shops !== 'all' ? 4 : shop + 2 * (area0?.style ?? 0), ground.min],
       boxes: decomposeFootprint(rings, { step: o.collisionStep }),
     };
     buildings.push(building);
@@ -455,6 +463,8 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
   const places = (osm.places ?? []).map((p) => ({ ...proj.project(p.lat, p.lon), id: p.id, name: p.nameEn ?? p.name, nameLocal: p.name, place: p.place }));
 
   // Street furniture and Mediterranean trees (adds their collision boxes).
+  const landscape = gardenPlan({buildings,parks,terrain,collision,rng:rng.fork('gardens'),
+    roadsAt:(x,z)=>findRoadsAt({roads,roadGrid},x,z)});
   const street = generateStreetProps({ roads, parks, osmTrees: trees, terrain, rng: rng.fork('street'), collision });
   // Fabric awnings over street-facing shopfronts.
   street.awnings = generateAwnings({ buildings, roadsAt: (x, z) => findRoadsAt({ roads, roadGrid }, x, z), ground: terrain.heightAt, rng: rng.fork('awnings') });
@@ -486,7 +496,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     trees,
     places,
     roofProps: { solar, ac },
-    street,
+    street, landscape,
     boxes: collision.boxes.filter(Boolean),
     bounds,
     stats: {
@@ -2024,6 +2034,7 @@ export function createCityMaterials(uniforms, options = {}) {
     awningSolid: createAwningMaterial(uniforms),
   };
   const geometries = {
+    ...Object.fromEntries(Object.entries(gardenModels).map(([name,build])=>[name,build()])),
     ...createStreetPropGeometries(),
     cafe: cafeGeometry(),
     balcony: balconyGeometry(),
@@ -2072,13 +2083,16 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     if (!geometries.length) return;
     const merged = mergeGeometries(geometries, false);
     for (const g of geometries) g.dispose();
-    mesh(name, material, drapeGeometry(merged, terrain, lift, 6));
+    mesh(name, material, drapeGeometry(merged, terrain, lift, level==='near' && chunk.landscape?.sights.length && (name==='Paving'||name==='Parks') ? 2.6 : 6));
     merged.dispose();
   };
 
   if (level !== 'far') {
-    layer('Parks', chunk.parks.map((p) => flatPolygonGeometry(p.rings, 0)), 'park', 0.02);
+    const greenery=chunk.parks.map(p=>flatPolygonGeometry(p.rings,0));
+    if(level==='near') for(const ring of chunk.landscape?.lawns??[]) greenery.push(flatPolygonGeometry([ring],0));
+    layer('Parks',greenery,'park',.02);
     const geos = { asphalt: [], paving: [], curb: [], marking: [] };
+    for(const line of chunk.landscape?.paths??[]) geos.paving.push(ribbonGeometry(line,1,0));
     const inRoad = level === 'near' ? carriagewayTest(chunk.roads) : null;
     for (const r of chunk.roads) {
       geos[r.surface].push(r.rings ? flatPolygonGeometry(r.rings, 0) : ribbonGeometry(r.points, r.width / 2, 0));
@@ -2086,7 +2100,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       geos.curb.push(curbSolidGeometry(r.points, r.width / 2, CURB_WIDTH, CURB_HEIGHT, inRoad));
       if (r.width >= 8) geos.marking.push(dashedLineGeometry(r.points, 0.07, 3, 4));
     }
-    layer('Paving', geos.paving, 'paving', 0.04);
+    layer('Paving', geos.paving, 'paving', chunk.landscape?.sights.length ? .065 : .04);
     if (level === 'near' && geos.curb.length) {
       // Raised curbs: base at paving level, top CURB_HEIGHT above it (12 cm above the asphalt).
       const merged = mergeGeometries(geos.curb, false);
@@ -2123,6 +2137,9 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       parts.push({ type: 'instances', name, material, geometry, count: items.length, matrices, colors, cast, receive, detail });
     };
     inst('Balconies','trim','balcony',balconies(source),{detail:true});
+    for(const [key,items] of Object.entries(chunk.landscape?.items??{})){
+      inst(key,'trim',key,items,{detail:true,cast:key!=='grasses'});
+    }
     const fittings = wallFittings(source, terrain);
     inst('Archways', 'trim', 'arch', fittings.arches, {detail:true});
     inst('Brackets', 'ac', 'box', fittings.metal, {detail:true});
@@ -2363,6 +2380,8 @@ export function chunkLookup(chunk) {
   rings.forEach((r, k) => outlines.set(r, starts[k]));
   return {
     id: chunk.id,
+    sights: chunk.landscape?.sights,
+    visitors: chunk.landscape?.visitors,
     buildings,
     buildingById: new Map(buildings.map((b) => [b.id, b])),
     outlines,

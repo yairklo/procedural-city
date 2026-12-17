@@ -21,6 +21,31 @@ build, append `?dev` to enable the travel menu. **N** switches lighting.
 Run `npm test` for placement, geometry, streaming and simulation checks. Use
 **B** in the game to check draw calls, triangles and pedestrian counts.
 
+## People and garden walks
+
+Press **T** and use the Garden walks entries for the existing map's Old
+Katamon streets, Nili Garden, the Talbiya rose garden, Ticho Garden, Ben
+Maimon, Independence Park, Liberty Bell Park and Sacher Park.
+
+- `Residents.js` builds seven articulated profiles in a common rest pose.
+  `ResidentMotion.js` animates their joints in the colour and shadow passes.
+  Close pedestrians switch back to the lightweight crowd beyond 26 m.
+  The original GLB characters retain their own animations. Market stalls
+  reserve space for standing merchants. Garden visitors use the same models.
+- `Gardens.js` uses the existing park boundaries, terrain, street lookup
+  and collision boxes to choose clearings. The district selectors are
+  approximate design regions. Roof shapes inferred where tags are missing,
+  planting, equipment, paths and individual entrances are illustrative.
+- `GardenKit.js` builds reusable geometry. Park props stream with their
+  owning map cells. The play equipment is scenery with collision proxies,
+  with no swing or climbing interaction.
+
+Visual references include [Ticho Garden and Katamon playgrounds](https://jerusalem.mynet.co.il/neighborhoods/article/S1pEXxpKu),
+[Gan Hashoshanim](https://www.timeout.com/israel/attractions/gan-hashoshanim)
+and [Ben Maimon Boulevard](https://www.timesofisrael.com/grandeur-restored-on-jerusalems-ben-maimon-boulevard-home-to-our-first-pms/).
+The game uses the repository's existing OpenStreetMap tiles. No map imagery
+or reference photographs are included.
+
 A walkable 3D section of central Jerusalem (Jaffa St / Mahane Yehuda / King George,
 bbox `31.778,35.210 – 31.788,35.225`) built from real OpenStreetMap data.
 

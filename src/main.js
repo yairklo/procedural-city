@@ -316,6 +316,7 @@ async function loadWorld() {
   traffic = new TrafficSystem({ collision: world.collision, uniforms: world.uniforms, environment: scene.environment });
   traffic.setPoolMaterial(world.materials.pool);
   const residents = new ResidentCrowd(sitesLayer?.vendors);
+  residents.cells=world.cells;
   pedestrians.residents=residents;
   lighting.setupMaterial(residents.material);
   for(const mesh of residents.parts) lighting.nearShadowsOnly(mesh,1);
@@ -426,7 +427,8 @@ function updateHud(dt) {
   const roads = world.findRoadsAt(p.x, p.z);
   const place = world.findPlaceAt(p.x, p.z);
   const named = [...new Set(roads.map((r) => r.name).filter(Boolean))];
-  const where = named.length ? named.join(' & ') : roads.length ? `unnamed ${roads[0].highway}` : 'off-street';
+  const sight = [...world.cells.values()].flatMap(c=>c.data?.sights??[]).find(s=>Math.hypot(s.x-p.x,s.z-p.z)<17);
+  const where = sight?.name ?? (named.length ? named.join(' & ') : roads.length ? `unnamed ${roads[0].highway}` : 'off-street');
   const touching = player.hits.find((b) => b.kind === 'building');
   const touched = touching ? world.buildingById(touching.ref) : null;
   const locked = document.pointerLockElement === renderer.domElement;

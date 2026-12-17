@@ -517,7 +517,11 @@ export class TileWorld {
     const p = camera.position;
     const d2 = this.o.propDrawDistance ** 2;
     for (const cell of this.cells.values()) {
-      for (const m of cell.view?.detailMeshes ?? []) m.visible = m.boundingBox.distanceToPoint(p) ** 2 < d2;
+      for (const m of cell.view?.detailMeshes ?? []) {
+        const limit = m.name==='grasses' || m.name==='roseBed' ? 100 :
+          m.name==='gardenWall' || m.name==='entrance' || m.name==='balcony' ? 165 : this.o.propDrawDistance;
+        m.visible = m.boundingBox.distanceToPoint(p) ** 2 < Math.min(d2, limit*limit);
+      }
     }
   }
 
