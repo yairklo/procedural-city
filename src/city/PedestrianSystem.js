@@ -1,3 +1,4 @@
+import { isJaffa, isMarketLane } from './Boulevard.js';
 // Pedestrians on Jerusalem's sidewalks.
 //
 // - One InstancedMesh for everyone (one draw call): per-instance scale (±12%) and clothing
@@ -89,6 +90,7 @@ export class PedestrianSystem {
   setNetwork(network) {
     this.network = network;
     this.walkEdges = network ? network.edges.filter(isWalkable) : [];
+    this.shoppingEdges = this.walkEdges.filter(e => isJaffa(e.road) || isMarketLane(e.road));
     this.groups = this.groups.filter((g) => {
       const e = network?.match(g.leader.edge);
       if (e) g.leader.edge = e;
@@ -125,7 +127,7 @@ export class PedestrianSystem {
       const want = Math.min(cap, Math.round(this._walkableLengthNear(center) * o.density * (busy ? busy.factor : 1)));
       for (let tries = 0; tries < 8 && this.agents.length < want; tries++) {
         // In a busy zone most groups start inside it (anywhere, not just at the fringe).
-        if (busy && this.rng.chance(0.75)) this._spawnGroup(busy, 0, Math.min(busy.r, o.radius), cap);
+        if (busy && this.rng.chance(0.75)) this._spawnGroup(center, 0, Math.min(busy.r, o.radius), cap);
         else this._spawnGroup(center, this.agents.length === 0 ? 0 : o.radius * 0.35, o.radius, cap);
       }
     }
@@ -162,7 +164,14 @@ export class PedestrianSystem {
 
   _spawnGroup(center, rMin, rMax = this.o.radius, cap = this.o.maxAgents) {
     const o = this.o, rng = this.rng;
-    const edge = this.network.randomEdge(rng, { filter: null, x: center.x, z: center.z, rMin, rMax, tries: 30 });
+    // A long market aisle may have only one edge among hundreds of short
+    // residential segments. Give nearby shoppers a chance to use it.
+    let edge;
+    if (rMin===0 && this.shoppingEdges?.length && rng.chance(.27)){
+      const near=this.shoppingEdges.filter(e=>Math.hypot((e.a.x+e.b.x)*.5-center.x,(e.a.z+e.b.z)*.5-center.z)<rMax);
+      if (near.length) edge=rng.pick(near);
+    }
+    edge ??= this.network.randomEdge(rng, { filter: null, x: center.x, z: center.z, rMin, rMax, tries: 30 });
     if (!edge || !isWalkable(edge)) return;
     const r = rng.next();
     const kind = r > o.groupShare ? 'solo' : rng.chance(o.pairShare) ? 'pair' : 'cluster';
@@ -173,7 +182,7 @@ export class PedestrianSystem {
     const hw = edge.road.width / 2;
     const side = rng.chance(0.5) ? 1 : -1;
     // Sidewalk beside a street, or anywhere across a pedestrian way.
-    const offset = paved ? (hw > 1.5 ? rng.range(-hw + 1, hw - 1) : 0) : side * (hw + 1.9);
+    const offset = isJaffa(edge.road) && paved ? side*rng.range(2.5,4.2) : paved ? (hw > 1.5 ? rng.range(-hw + 1, hw - 1) : 0) : side * (hw + 1.9);
     const speed = rng.range(o.walkSpeed[0], o.walkSpeed[1]) * (kind === 'cluster' ? 0.85 : 1);
     const forward = rng.chance(0.5);
     const s = rng.range(0, edge.len);
@@ -467,7 +476,15 @@ export function createPedestrianMesh(max) {
       part(new THREE.IcosahedronGeometry(0.045, 0).scale(0.8, 1.1, 0.6).translate(side * 0.24, 0.84, 0), arm, ZONE.skin), // hand
     );
   }
+  // Accessories follow the same joint in colour and shadow passes.
+  const bags = [
+    part(new THREE.BoxGeometry(.15,.29,.31).translate(.31,.56,.01),4,ZONE.top),
+    part(new THREE.BoxGeometry(.018,.15,.019).translate(.26,.77,-.067),4,ZONE.top),
+    part(new THREE.BoxGeometry(.018,.15,.019).translate(.26,.77,.067),4,ZONE.top),
+    part(new THREE.BoxGeometry(.019,.019,.16).translate(.26,.84,0),4,ZONE.top),
+  ];
   const geo = mergeGeometries([
+    ...bags,
     part(prism(0.15, 0.165, 0.84, 1.0, 0, 0.62), 0, ZONE.bottom), // pelvis
     part(prism(0.155, 0.2, 0.98, 1.4, 0, 0.58), 0, ZONE.top), // torso, widening to the chest
     part(prism(0.2, 0.12, 1.4, 1.5, 0, 0.58), 0, ZONE.top), // shoulders
@@ -476,6 +493,9 @@ export function createPedestrianMesh(max) {
     part(new THREE.SphereGeometry(0.116, 7, 3, 0, Math.PI * 2, 0, Math.PI * 0.45).translate(0, 1.685, -0.008), 0, ZONE.hair),
     ...limbs,
   ], false);
+  const bag=new Float32Array(geo.attributes.position.count);
+  bag.fill(1,0,bags.reduce((n,g) => n + g.attributes.position.count, 0));
+  geo.setAttribute('aBag',new THREE.BufferAttribute(bag,1));
   geo.setAttribute('aWalk', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage));
 
@@ -483,6 +503,7 @@ export function createPedestrianMesh(max) {
   // Shared by the colour and the shadow-depth shaders.
   const SWING_DECL = /* glsl */ `
 attribute float aPart;
+attribute float aBag;
 attribute vec3 aWalk;
 uniform float uTime;
 vec3 pedSwing(vec3 p, float pivotY, float angle) {
@@ -495,7 +516,13 @@ vec3 pedSwing(vec3 p, float pivotY, float angle) {
   const SWING = /* glsl */ `
   {
     float swing = sin(uTime * aWalk.y + aWalk.x) * aWalk.z;
-    if (aPart > 0.5 && aPart < 2.5) transformed = pedSwing(transformed, 0.86, aPart < 1.5 ? swing : -swing);
+    if(aBag>.5){
+      if(fract(aWalk.x*7.1)>.36) transformed=vec3(.24,.84,0.);
+      else {
+        vec3 hand=vec3(.24,.84,0.);
+        transformed = pedSwing(transformed,.84,swing*.22) + pedSwing(hand,1.46,swing*.8)-hand;
+      }
+    } else if (aPart > 0.5 && aPart < 2.5) transformed = pedSwing(transformed, 0.86, aPart < 1.5 ? swing : -swing);
     else if (aPart > 2.5) transformed = pedSwing(transformed, 1.46, (aPart < 3.5 ? -swing : swing) * 0.8);
     transformed.y += abs(sin(uTime * aWalk.y + aWalk.x)) * aWalk.z * 0.05;
   }`;
@@ -513,7 +540,7 @@ attribute vec4 aLook;
 varying float vZone;
 varying vec4 vLook;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vZone = aZone;
+  vZone = aBag>.5 ? 5. : aZone;
   vLook = aLook;
 ${SWING}`);
     shader.fragmentShader = shader.fragmentShader
@@ -524,7 +551,8 @@ ${SWING}`);
     float hairShade = floor(vLook.w * 0.5) / 3.0;
     vec3 skin = mix(vec3(0.60, 0.38, 0.27), vec3(0.16, 0.09, 0.055), skinTone);
     vec3 hair = mix(vec3(0.02, 0.017, 0.015), vec3(0.16, 0.09, 0.04), hairShade);
-    if (vZone > 3.5) diffuseColor.rgb = hair;
+    if (vZone > 4.5) diffuseColor.rgb = hairShade>.5 ? vec3(.55,.29,.095) : vec3(.02,.19,.14);
+    else if (vZone > 3.5) diffuseColor.rgb = hair;
     else if (vZone > 2.5) diffuseColor.rgb = vec3(0.025, 0.022, 0.02); // shoes
     else if (vZone > 1.5) diffuseColor.rgb = skin;
     else if (vZone > 0.5) diffuseColor.rgb = vLook.rgb; // bottoms

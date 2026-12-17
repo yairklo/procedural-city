@@ -501,13 +501,27 @@ renderer.setAnimationLoop(() => {
   if (world && player) {
     world.update(flying ? camera.position : player.position);
     world.updateCamera(camera);
+    sitesLayer?.update(camera.position);
     updateStreetLife(dt, snap);
     updateMinimap(snap, flying);
   }
   dust.update(camera, timer.elapsedTime, renderer.getPixelRatio());
   landmarkLayer?.update?.(timer.elapsedTime); // Chords Bridge light show, festival projections
   renderer.info.reset();
-  post.render(dt);
+  // Contact shading operates on 1.6 m neighbourhoods. Keep distant tiles
+  // in the colour pass, but avoid a second full city render for their AO.
+  const permanent = post.noAO.length;
+  if(world && post.enabled){
+    for(const cell of world.cells.values()){
+      const r=cell.rect, p=camera.position;
+      const dx=Math.max(0,r.minX-p.x,p.x-r.maxX);
+      const dz=Math.max(0,r.minZ-p.z,p.z-r.maxZ);
+      if(dx*dx+dz*dz < 180*180) continue;
+      if(cell.view) post.noAO.push(cell.view.group);
+      if(cell.ground) post.noAO.push(cell.ground);
+    }
+  }
+  try { post.render(dt); } finally { post.noAO.length=permanent; }
   if (world && player) {
     benchHud.update(rawDt, () => {
       const info = renderer.info.render;

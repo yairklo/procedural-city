@@ -72,7 +72,64 @@ function crateGeometry() {
   return colored(new THREE.BoxGeometry(0.5, 0.2, 0.36, 1, 1, 1).translate(0, 0.1, 0));
 }
 
-/** A heap of produce: a flattened, bumpy half-dome 0.48 x 0.34. */
+/** Two offset layers of fruit in a tilted display crate. */
+function fruitGeometry() {
+  const parts=[];
+  for(let layer=0;layer<2;layer++){
+    for(let x=0;x<4-layer;x++) for(let z=0;z<3-layer;z++){
+      const g=new THREE.IcosahedronGeometry(.064,0);
+      g.rotateY(hash(x,z)*3);
+      g.translate((x-1.5+layer*.5)*.113,.069+layer*.083,(z-1+layer*.5)*.106);
+      parts.push(colored(g,layer?0xffffff:0xd5c9b9));
+    }
+  }
+  return mergeColored(parts);
+}
+
+// One fixed pool shared by the nearest displays. Keep the low-detail pile
+// underneath, so crossing the detail radius never reveals an empty crate.
+export function fruitPool(heaps) {
+  const limit=120;
+  const mesh=new THREE.InstancedMesh(fruitGeometry(),heaps.material,limit);
+  mesh.name='Market fruit';
+  mesh.frustumCulled=false;
+  mesh.count=0;
+  mesh.visible=false;
+  const matrix=new THREE.Matrix4(),color=new THREE.Color();
+  const last=new THREE.Vector3(Infinity,0,0);
+  const candidates=[];
+  function update(position){
+    if(position.distanceToSquared(last)<.49) return;
+    last.copy(position);
+    candidates.length=0;
+    const a=heaps.instanceMatrix.array;
+    for(let i=0;i<heaps.count;i++){
+      const k=i*16;
+      const d=(a[k+12]-position.x)**2+(a[k+13]-position.y)**2+(a[k+14]-position.z)**2;
+      if(d<225) candidates.push({i,d});
+    }
+    candidates.sort((a,b)=>a.d-b.d);
+    mesh.count=Math.min(limit,candidates.length);
+    mesh.visible=mesh.count>0;
+    for(let j=0;j<mesh.count;j++){
+      const i=candidates[j].i;
+      heaps.getMatrixAt(i,matrix);
+      heaps.getColorAt(i,color);
+      mesh.setMatrixAt(j,matrix);
+      mesh.setColorAt(j,color);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+  }
+  return {mesh,update};
+}
+
+function slattedCrate(){
+  const parts=[colored(new THREE.BoxGeometry(.49,.145,.35).translate(0,.075,0),0x958980)];
+  parts.push(colored(new THREE.BoxGeometry(.51,.038,.37).translate(0,.17,0)));
+  return mergeColored(parts);
+}
+
 function heapGeometry() {
   const g = new THREE.SphereGeometry(0.5, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2);
   const p = g.getAttribute('position');
@@ -176,7 +233,7 @@ export function createGoodsMaterial(uniforms) {
   return mat;
 }
 
-export function createStallKit() {
+export function createStallKit({market=false}={}) {
   const items = Object.fromEntries(Object.keys(PARTS).map((k) => [k, []]));
   // An item: position, yaw, scale (x, y, z), colour, and an optional tilt (around local x).
   const put = (part, x, y, z, ry, sx, sy, sz, color, tilt = 0) => items[part].push(x, y, z, ry, sx, sy, sz, color, tilt);
@@ -300,7 +357,9 @@ export function createStallKit() {
       put('block', tx, ty, tz, ry, 0.08, 0.7, 0.08, 0x3a3a3a);
       for (const s of [-0.6, 0.6]) {
         const [sx, sy, sz] = P(s, 0, 0);
-        put('block', sx, sy, sz, ry, 0.34, 0.45, 0.34, [0x2a4a8a, 0xb02a22, 0x3a3a3a, 0xd8d0c0][Math.floor(hash(seed, s) * 4)]);
+        put('block',sx,sy,sz,ry,.09,.41,.09,0x32383b);
+        put('block',sx,sy,sz,ry,.33,.045,.33,0x343537);
+        put('block', sx, sy+.4, sz, ry, 0.37, 0.07, 0.37, [0x2a4a8a, 0xb02a22, 0x3a3a3a, 0xd8d0c0][Math.floor(hash(seed, s) * 4)]);
       }
     },
     umbrella(x, y, z, color) {
@@ -313,7 +372,7 @@ export function createStallKit() {
       for (const [name, list] of Object.entries(items)) {
         const n = list.length / 9;
         if (!n) continue;
-        const geo = PARTS[name].make();
+        const geo = market && name==='crate' ? slattedCrate() : PARTS[name].make();
         const mesh = new THREE.InstancedMesh(geo, material, n);
         mesh.name = `Stalls(${name})`;
         for (let i = 0; i < n; i++) {

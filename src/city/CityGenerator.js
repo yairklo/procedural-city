@@ -1,3 +1,4 @@
+import { cafeGeometry, retailCorridor, balconies, balconyGeometry } from './Boulevard.js';
 import { archGeometry, bazaarAtlas, shopLevel, wallFittings } from './Bazaar.js';
 // City generator built from real OpenStreetMap data.
 //
@@ -283,6 +284,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
 
   const excluded = new Set(o.excludeBuildings ?? []);
   const lowRise = (o.lowRiseAreas ?? []).map((a) => ({ rings: [proj.projectFlat(a.ring)], shops: a.shops ?? true, windows: a.windows ?? 1, style: FACADE_STYLES[a.facade] ?? 0, o: { ...o, defaultFloorsMin: a.floorsMin ?? (a.floorsMax ? 2 : o.defaultFloorsMin), defaultFloorsMax: a.floorsMax ?? (a.floorsMin ? 3 : o.defaultFloorsMax), tileRoofMaxArea: a.tileRoofMaxArea ?? o.tileRoofMaxArea } }));
+  const nearJaffa = retailCorridor(osm.roads ?? [],proj);
   for (const src of osm.buildings ?? []) {
     if (excluded.size && (excluded.has(src.id) || excluded.has(String(src.id).split('-')[0]))) continue;
     const rings = projectRings(src.rings);
@@ -313,6 +315,8 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     // a market street); tiny booths never get a shopfront.
     const shop = cls !== 'ordinary' || (area0 && !area0.shops) || area < TINY_AREA ? 0 : area0?.shops === 'all' || tags.shop || tags.amenity ? 1 : styleRng.chance(0.35) ? 1 : 0;
     const street = tags['addr:street'];
+    const retail = !canopy && cls==='ordinary' && area>=TINY_AREA && area0?.shops!==false && ![1,2].includes(area0?.style) &&
+      (street==='יפו' || street==='Jaffa' || nearJaffa(centroid.x,centroid.z,22));
     const roof = !canopy && PITCHED_ROOFS.has(tags['roof:shape']) && area <= (area0 ? area0.o : o).tileRoofMaxArea && h.floors <= o.tileRoofMaxFloors
       ? hipRoof(rings[0], area, topY, o, styleRng)
       : null;
@@ -340,7 +344,8 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
       color: canopy ? COLORS.canopy : stone,
       // Facade shader inputs: (random seed, window density, ground-floor shops, ground-floor Y).
       // Window density: none on monuments, sparse on religious buildings and sheds.
-      facade: [styleRng.next(), canopy || h.floors < 1 || cls === 'monument' ? 0 : cls === 'religious' || SMALL_TYPES.has(tags.building) || area < TINY_AREA ? 0.3 : (area0?.windows ?? 1), canopy ? 0 : shop + 2 * (area0?.style ?? 0), ground.min],
+      retail,
+      facade: [styleRng.next(), canopy || h.floors < 1 || cls === 'monument' ? 0 : cls === 'religious' || SMALL_TYPES.has(tags.building) || area < TINY_AREA ? 0.3 : (area0?.windows ?? 1), canopy ? 0 : retail ? 7 : shop + 2 * (area0?.style ?? 0), ground.min],
       boxes: decomposeFootprint(rings, { step: o.collisionStep }),
     };
     buildings.push(building);
@@ -1447,11 +1452,12 @@ export function extrudeBuilding(b, terrain = FLAT_TERRAIN) {
       const n = [(bz - az) / len, 0, -(bx - ax) / len];
       // Step the ground-floor texture at shop boundaries, keeping each arch
       // vertical even where the pavement climbs steeply along the facade.
-      if (b.facade[2] === 3 && b.heightAboveGround >= 3.6 && !terrain.flat) {
+      if ((b.facade[2] % 2 === 1) && b.heightAboveGround >= 3.6 && !terrain.flat) {
         const u0 = -n[2]*ax+n[0]*az;
         const u1 = u0+len;
+        const bay = b.facade[2]===7 ? 4.8 : b.facade[2]===3 ? 3.2 : 4.2;
         for(let u=u0; u<u1; ){
-          const next=Math.min(u1,(Math.floor(u/3.2+1e-7)+1)*3.2);
+          const next=Math.min(u1,(Math.floor(u/bay+1e-7)+1)*bay);
           const x=ax-n[2]*(u-u0), z=az+n[0]*(u-u0);
           const ex=ax-n[2]*(next-u0), ez=az+n[0]*(next-u0);
           const level=shopLevel(terrain,(x+ex)/2,(z+ez)/2,n[0],n[2],b);
@@ -1719,7 +1725,7 @@ vec3 cityT = vec3(1.0, 0.0, 0.0);
       float surround = (1.0 - smoothstep(-aam, aam, dS - (isOld ? 0.2 : 0.15))) - front;
       float signBand = isOld ? 0.0 : cityBox(vec2(sp.x, sp.y - 2.95), vec2(isDown ? 2.2 : 1.75, isDown ? 0.3 : 0.22), aam);
       float h1 = cityHash(vec3(sid, seed, 4.0));
-      float shut = step(mix(.72,.24,uNight),cityHash(vec3(sid,seed,5.)));
+      float shut = step(mix(isDown ? .92 : .72,.24,uNight),cityHash(vec3(sid,seed,5.)));
       // The wall tangent points left when seen from the pavement.
       vec2 local = vec2(.5,-.5)*pS/hsS+.5;
       vec2 tile = vec2(mod(floor(h1*8.),4.),floor(h1*2.));
@@ -2019,6 +2025,8 @@ export function createCityMaterials(uniforms, options = {}) {
   };
   const geometries = {
     ...createStreetPropGeometries(),
+    cafe: cafeGeometry(),
+    balcony: balconyGeometry(),
     arch: archGeometry(),
     solar: solarHeaterGeometry(),
     box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
@@ -2114,6 +2122,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       });
       parts.push({ type: 'instances', name, material, geometry, count: items.length, matrices, colors, cast, receive, detail });
     };
+    inst('Balconies','trim','balcony',balconies(source),{detail:true});
     const fittings = wallFittings(source, terrain);
     inst('Archways', 'trim', 'arch', fittings.arches, {detail:true});
     inst('Brackets', 'ac', 'box', fittings.metal, {detail:true});
@@ -2125,6 +2134,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     const st = chunk.street;
     if (st) {
       const item = (p, color = 0xffffff) => ({ x: p.x, y: p.y, z: p.z, sx: p.s, sy: p.s, sz: p.s, ry: p.ry, color });
+      inst('Cafes','trim','cafe',(st.cafes??[]).map(p=>item(p)),{detail:true});
       inst('Lanterns', 'props', 'lamp', st.lamps.map((l) => item(l)), { detail: true });
       inst('Benches', 'props', 'bench', st.benches.map((b) => item(b)), { detail: true });
       inst('Bollards', 'props', 'bollard', st.bollards.map((b) => item(b)), { detail: true });

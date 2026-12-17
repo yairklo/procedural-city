@@ -1,3 +1,4 @@
+import { tramLine } from './Boulevard.js';
 // Street traffic and the Jerusalem Light Rail.
 //
 // Vehicles (cars, delivery vans) drive on the right-hand lane of the loaded asphalt roads,
@@ -392,8 +393,17 @@ class LightRail {
     this.head.count = 1;
     this.tail.count = modules > 1 ? 1 : 0;
     this.mid.count = Math.max(0, modules - 2);
-    this.rails = new THREE.Mesh(railGeometry(path, terrain), new THREE.MeshStandardMaterial({
-      color: 0xa4a8ad, metalness: 0.85, roughness: 0.25,
+    const rails=railGeometry(path,terrain);
+    const tint=new THREE.Color(0xa4a8ad);
+    const colors=new Float32Array(rails.attributes.position.count*3);
+    for(let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
+    rails.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    const wire=tramLine(path.length,d=>this.at(d),terrain);
+    const infrastructure=mergeGeometries([rails,wire],false);
+    rails.dispose();
+    wire.dispose();
+    this.rails = new THREE.Mesh(infrastructure, new THREE.MeshStandardMaterial({
+      vertexColors:true, metalness: 0.85, roughness: 0.25,
       // Polished steel shows what it reflects: its own env map at full strength (the scene-wide
       // environment is kept dim for the stone), so the rail heads catch the sky and sun glints.
       envMap: environment, envMapIntensity: 1,

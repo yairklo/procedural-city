@@ -38,6 +38,7 @@ export function generateAwnings({ buildings, roadsAt, ground, rng, share = 0.6 }
     // facade[2] = shop (0 / 1) + 2 * style; the Old City's souk shops (style 1) have no awnings.
     const style = Math.floor((f?.[2] ?? 0) / 2 + 0.01), shop = (f?.[2] ?? 0) - style * 2;
     if (!f || shop < 0.5 || style === 1 || f[1] <= 0 || b.kind !== 'building' || b.heightAboveGround < 3.6) continue;
+    const span = style===3 ? 4.8 : SHOP_BAY;
     const striped = rng.chance(0.55);
     const color = rng.pick(striped ? AWNING_COLORS.striped : AWNING_COLORS.solid);
     const floorY = f[3];
@@ -50,7 +51,7 @@ export function generateAwnings({ buildings, roadsAt, ground, rng, share = 0.6 }
       const k = (i + 1) % n;
       const ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[k * 2], bz = ring[k * 2 + 1];
       const len = Math.hypot(bx - ax, bz - az);
-      if (len < SHOP_BAY) continue;
+      if (len < span) continue;
       // Outward normal (as the extruder builds the wall), and the shader's along-wall axis.
       let nx = (bz - az) / len, nz = -(bx - ax) / len;
       if (!ccw) { nx = -nx; nz = -nz; }
@@ -60,16 +61,17 @@ export function generateAwnings({ buildings, roadsAt, ground, rng, share = 0.6 }
       // A street in front of this wall?
       const mx = (ax + bx) / 2, mz = (az + bz) / 2;
       if (![2.5, 5, 8].some((d) => roadsAt(mx + nx * d, mz + nz * d).length)) continue;
-      for (let bay = Math.ceil((u0 + 1.8) / SHOP_BAY - 0.5); (bay + 0.5) * SHOP_BAY <= u1 - 1.8; bay++) {
-        if (!rng.chance(share)) continue;
-        const uc = (bay + 0.5) * SHOP_BAY;
+      for (let bay = Math.ceil((u0 + 1.8) / span - 0.5); (bay + 0.5) * span <= u1 - 1.8; bay++) {
+        if (!rng.chance(b.retail ? .86 : share)) continue;
+        const uc = (bay + 0.5) * span;
         const t = (uc - uA) / (uB - uA);
         const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
         const g = ground(px + nx * 1.2, pz + nz * 1.2);
-        if (g > floorY + 0.5) continue; // the sidewalk has climbed over the shopfront
+        if (!b.retail && g > floorY + 0.5) continue; // the sidewalk has climbed over the shopfront
         if (g < floorY - 0.8) continue; // or dropped well below it (stepped streets): it would hang in the air
+        const anchor = b.retail ? Math.min(b.height-3,Math.max(floorY,ground(px+nx*.45,pz+nz*.45)+.055)) : floorY;
         const d = 1.1 + rng.next() * 0.35;
-        out.push({ x: px + nx * 0.04, y: floorY + GLASS_TOP, z: pz + nz * 0.04, ry: Math.atan2(nx, nz), w: 3.3, d, color, striped });
+        out.push({ x: px + nx * 0.04, y: anchor + GLASS_TOP, z: pz + nz * 0.04, ry: Math.atan2(nx, nz), w: style===3 ? 4.14 : 3.3, d, color, striped });
       }
     }
   }

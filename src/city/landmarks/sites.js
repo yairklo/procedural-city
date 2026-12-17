@@ -1,3 +1,4 @@
+import { marketArt } from './MarketArt.js';
 // Markets and remaining landmarks, from public/data/sites.json (scripts/fetch_sites.js):
 //
 //   market     Mahane Yehuda. The covered block between the two market streets is cut into
@@ -34,7 +35,7 @@ import { Mesher, STYLE, LIGHT } from './geometry.js';
 import { createLandmarkMaterial } from './materials.js';
 import { createKit } from './kit.js';
 import { archOutline, beam } from './hinnom.js';
-import { createStallKit, createGoodsMaterial, SIGNS } from './stalls.js';
+import { createStallKit, createGoodsMaterial, fruitPool } from './stalls.js';
 import { buildEsplanade } from './esplanade.js';
 import { decomposeFootprint, orientedBox, pointInRings } from '../footprint.js';
 
@@ -118,8 +119,15 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     stats.triangles += mesh.geometry.getAttribute('position').count / 3;
     return mesh;
   };
+  let fruit;
   const finishKit = (kit, name) => {
     for (const mesh of kit.build(goodsMaterial)) {
+      if(name==='Market' && mesh.name==='Stalls(heap)'){
+        fruit=fruitPool(mesh);
+        group.add(fruit.mesh);
+        disposables.push(fruit.mesh.geometry);
+        stats.meshes++;
+      }
       mesh.name = `Sites(${name}:${mesh.name})`;
       group.add(mesh);
       disposables.push(mesh.geometry);
@@ -163,7 +171,8 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
    * y0: dark interiors in 3.2 m bays, a sign board and a roll-up shutter box over each, shelves
    * of goods inside. Returns the bay centres (for stalls).
    */
-  const shopfronts = (m, kit, ax, az, bx, bz, nx, nz, y0, { top = 2.9, bay = 3.2, seed = 0 } = {}) => {
+  const art = marketArt();
+  const shopfronts = (m, ax, az, bx, bz, nx, nz, y0, top = 2.9, bay = 3.2) => {
     const L = Math.hypot(bx - ax, bz - az);
     const out = [];
     if (L < 2.2) return out;
@@ -178,20 +187,9 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
       // Roll-up shutter box and the sign board above.
       m.paint(C.metal, 1, 1, STYLE.metal);
       m.orientedBox(ax + ux * (s0 + s1) / 2 + nx * 0.14, az + uz * (s0 + s1) / 2 + nz * 0.14, ux, uz, (s1 - s0) / 2, 0.14, y0 + top, y0 + top + 0.32);
-      const h = hash(seed + i * 1.7, ax + az);
-      const ry = Math.atan2(nx, nz);
-      const [sx, , sz] = P((s0 + s1) / 2, 0, 0.3);
-      kit.put('panel', sx, y0 + top + 0.36, sz, ry, (s1 - s0) * (0.7 + h * 0.3), 0.55 + h * 0.2, 1, SIGNS[Math.floor(h * SIGNS.length)]);
-      // Shelves of goods inside (three rows of small coloured blocks just proud of the dark panel).
-      for (let row = 0; row < 3; row++) {
-        const cols = Math.max(2, Math.floor((s1 - s0) / 0.4));
-        for (let c = 0; c < cols; c++) {
-          const hh = hash(seed + i * 13 + row * 3 + c, az);
-          if (hh < 0.15) continue;
-          const [gx, , gz] = P(s0 + ((c + 0.5) * (s1 - s0)) / cols, 0, 0.08);
-          kit.put('panel', gx, y0 + 0.9 + row * 0.62, gz, ry, (s1 - s0) / cols - 0.05, 0.22 + hh * 0.2, 1, [0xc8321e, 0xe8d23a, 0x2a5a8a, 0xe8e2d4, 0x3f7a2a, 0xb58a5a, 0x8a2a24, 0xe07a2a][Math.floor(hh * 8)]);
-        }
-      }
+      const cx=ax+ux*(s0+s1)/2, cz=az+uz*(s0+s1)/2;
+      const kind=marketKind(hash(cx*.37,cz*.73));
+      art.booth(cx,y0,cz,Math.atan2(nx,nz),s1-s0,kind);
       out.push({ x: ax + ux * (s0 + s1) / 2, z: az + uz * (s0 + s1) / 2, s: (s0 + s1) / 2, w: s1 - s0 });
     }
     return out;
@@ -201,7 +199,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
   if (data.market) {
     const mk = data.market;
     const m = new Mesher(), roof = new Mesher();
-    const kit = createStallKit();
+    const kit = createStallKit({market:true});
     const blockFaces = []; // [ax, az, bx, bz, nx, nz, y0]
     for (const [bi, b] of mk.blocks.entries()) {
       const ring = project(b.ring);
@@ -252,10 +250,9 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
       }
     }
     // Shopfronts and stalls along every block face.
-    let seed = 0;
     for (const [ax, az, bx, bz, nx, nz] of blockFaces) {
       const g0 = Math.min(ground(ax + nx, az + nz), ground(bx + nx, bz + nz));
-      const bays = shopfronts(m, kit, ax, az, bx, bz, nx, nz, g0, { seed: seed++ * 31 });
+      const bays = shopfronts(m, ax, az, bx, bz, nx, nz, g0);
       for (const b of bays) {
         const h = hash(b.x * 0.37, b.z * 0.73);
         const ry = Math.atan2(nx, nz);
@@ -280,6 +277,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
           const y = ground(c.x + nx * (d - 1.2), c.z + nz * (d - 1.2));
           const h = hash(x * 0.51, z * 0.29);
           if (h < 0.1) { kit.table(c.x + nx * (d - 1.6), y, c.z + nz * (d - 1.6), ry, k); continue; }
+          art.booth(x,y,z,ry,2.84,marketKind(h),false);
           kit.stall(x, y, z, ry, marketKind(h), { width: 2.9, seed: x + z * 1.3 });
           stallBox(x, y, z, ry, 2.9, 0.95, 0.95, 'market-stall');
           stats.stalls++;
@@ -348,8 +346,8 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
         if (i % 16 === 8) {
           const mid = p.pts[Math.floor(ARCH / 2)];
           m.paint(0x2a2622, 1, 1, STYLE.plain);
-          m.orientedBox(mid[0], mid[2], p.nx, p.nz, 1.6, 0.03, mid[1] - 2.6, mid[1] - 0.6);
-          for (const sg of [1, -1]) kit.put('panel', mid[0] - p.sc.tx * 0.04 * sg, mid[1] - 2.45, mid[2] - p.sc.tz * 0.04 * sg, Math.atan2(-p.sc.tx * sg, -p.sc.tz * sg), 3.0, 1.7, 1, [0xd8a040, 0x8a5a3a, 0x3a5a7a][i % 3]);
+          m.orientedBox(mid[0],mid[2],p.nx,p.nz,1.6,.03,mid[1]-2.6,mid[1]-1.65);
+          art.banner(mid[0],mid[1]-2.55,mid[2],Math.atan2(p.sc.tx,p.sc.tz));
         }
         // Collision: the roof as a lid (you can stand on it, not jump through it).
         if (i + 1 < prof.length) {
@@ -394,6 +392,42 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
         }
       }
     }
+    // Festoon cables follow the changing width and pitch of each market lane.
+    for(const street of [mk.openStreet,mk.coveredStreet]){
+      street.frontage.forEach((f,i)=>{
+        if(i%3!==1) return;
+        const c=at(f.lat,f.lon), h=ground(c.x,c.z)+4.2;
+        const dx=Math.cos(f.dir), dz=Math.sin(f.dir);
+        const left=Math.min(f.left??street.half,7), right=Math.min(f.right??street.half,7);
+        let prev;
+        for(let j=0;j<=12;j++){
+          const t=j/12,d=(left+right)*t-left;
+          const point=[c.x+d*dx,h-2.6*t*(1-t),c.z+d*dz];
+          if(prev){
+            m.paint(C.metalDark,1,1,STYLE.metal);
+            beam(m,prev,point,.014,.014);
+            if(j<12){
+              const [x,y,z]=point;
+              m.paint(0xffd181,1,1,STYLE.gold);
+              m.cylinder(x,z,.071,.042,y-.16,y-.025,6);
+              if(j%2===0){
+                m.paint([0xba4328,0xf4b437,0x197267,0x286288][(i+j/2)%4],1,1,STYLE.plain);
+                const a=[...prev],b=[...point],tip=[(a[0]+b[0])/2,y-.43,(a[2]+b[2])/2];
+                m.tri(a,b,tip,null);
+                m.tri(b,a,tip,null);
+              }
+            }
+          }
+          prev=point;
+        }
+      });
+    }
+    const signs=art.build();
+    group.add(signs);
+    disposables.push(signs.geometry,signs.material);
+    if(signs.material.map) disposables.push(signs.material.map);
+    stats.meshes++;
+    stats.triangles+=signs.geometry.attributes.position.count/3;
     finish(m, 'Market');
     const r = finish(roof, 'MarketRoof', { cast: false });
     if (r) r.userData.translucent = true;
@@ -758,6 +792,10 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     busyZones.push({ x: x / pts.length, z: z / pts.length, r, factor });
   };
   if (data.market) zone([at(...data.market.block.ring.slice(0, 2)), ...[mkCenter(data.market, at)]], 150, 3.2);
+  // Link the retail promenade to the market without increasing the population
+  // of residential streets in other cells.
+  for(const [lat,lon] of [[31.7855,35.213],[31.7846,35.215],[31.78322,35.21777],[31.7822,35.2194],[31.781,35.2212]])
+    zone([at(lat,lon)],134,2.55);
   const soukPts = (data.souks ?? []).flatMap((sk) => { const l = sk.line; return [at(l[0], l[1])]; });
   if (soukPts.length) zone(soukPts, 280, 2.2);
   if (data.mamilla?.promenade?.length) zone(data.mamilla.promenade.map((p) => at(p.line[0], p.line[1])), 130, 2);
@@ -769,6 +807,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     goodsMaterial,
     stats,
     busyZones,
+    update(position){ fruit?.update(position); },
     dispose() {
       collision?.removeGroup?.(COLLISION_GROUP);
       for (const g of disposables) g.dispose();

@@ -84,7 +84,12 @@ async function init(debug) {
   const { world } = debug;
   const { points, tiles } = await loadStreets(world);
 
-  const destinations = [{ label: 'Spawn (Jaffa Road)', group: 'Start', go: () => world.spawn }];
+  const destinations = [{ label: 'Spawn', group: 'Start', go: () => world.spawn }];
+  for(const [label,lat,lon,heading] of [
+    ['Jaffa Road · יפו',31.7832247,35.2177684,.98],
+    ['Mahane Yehuda · מחנה יהודה',31.7841813,35.2124212,Math.PI+.021],
+    ['Etz Haim · עץ חיים',31.784122,35.2130172,Math.PI+.254],
+  ]) destinations.push({label,group:'Start',exact:true,...world.projection.project(lat,lon),heading});
 
   // Old City landmarks: stand a little way off, facing the landmark.
   try {

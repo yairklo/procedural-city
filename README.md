@@ -1,5 +1,26 @@
 # Jerusalem City (Three.js + Vite)
 
+## Street detail tour
+
+With the checked-in tiles and elevation data, run `npm ci` and `npm run dev`.
+Press **T** and choose Jaffa Road, Mahane Yehuda or Etz Haim. In a production
+build, append `?dev` to enable the travel menu. **N** switches lighting.
+
+- `src/city/Boulevard.js` bakes reusable balcony and café assemblies and samples
+  the tram route for overhead equipment. Shop types and furniture are procedural,
+  so individual businesses and furnishings are illustrative.
+- `src/city/landmarks/MarketArt.js` pairs each trade with a fascia and shelf
+  design in one generated atlas. The eight rows follow the stall types in
+  `marketKind`. Both signs and goods use the same stall selection.
+- `src/city/landmarks/stalls.js` keeps the coarse display piles in place and
+  renders individual fruit on up to 120 nearby displays within 15 metres.
+  The pool refreshes after the camera moves 70 cm.
+- `src/city/Bazaar.js` builds the shop texture atlas and the Old City stone
+  surrounds. The stone and the door share a terrain sample per bay.
+
+Run `npm test` for placement, geometry, streaming and simulation checks. Use
+**B** in the game to check draw calls, triangles and pedestrian counts.
+
 A walkable 3D section of central Jerusalem (Jaffa St / Mahane Yehuda / King George,
 bbox `31.778,35.210 – 31.788,35.225`) built from real OpenStreetMap data.
 

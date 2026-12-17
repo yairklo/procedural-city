@@ -1,3 +1,4 @@
+import { isJaffa, isMarketLane, nearLine } from './Boulevard.js';
 // Jerusalem street furniture and trees, placed per map chunk:
 //   - black iron street lanterns along streets (both sides, staggered) and pedestrian ways;
 //   - stone benches along pedestrian streets and in parks / plazas;
@@ -26,9 +27,15 @@ const MIN_PROP_GAP = 6; // no two props of a kind closer than this (hash grid)
  * @param {import('./CityCollision.js').CityCollisionWorld} p.collision  the chunk's boxes so far (buildings); props are added to it
  */
 export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng, collision }) {
+  const cafes = [];
   const lamps = [], benches = [], bollards = [], trees = [];
   const taken = new Map(); // "kind:ix,iz" -> true, keeps props of a kind apart
+  // The rail right of way also crosses the ends of side streets.
+  const tracks=roads.filter(r=>r.points && isJaffa(r)).map(r=>r.points);
+  const onTrack=(x,z,radius)=>tracks.some(p=>nearLine(p,x,z,1.65+radius));
+  const streets=roads.filter(r=>r.surface==='asphalt' && r.points);
   const free = (kind, x, z, r) => {
+    if(onTrack(x,z,r)) return false;
     const key = `${kind}:${Math.floor(x / MIN_PROP_GAP)},${Math.floor(z / MIN_PROP_GAP)}`;
     if (taken.has(key)) return false;
     const y = terrain.heightAt(x, z);
@@ -61,7 +68,21 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
 
   for (const r of roads) {
     if (!r.points) continue;
+    // The dedicated market layer supplies the stalls and roof pendants.
+    if (isMarketLane(r)) continue;
     const hw = r.width / 2;
+    if(isJaffa(r) && r.highway==='pedestrian'){
+      along(r.points,19,6,(x,z,ux,uz)=>{
+        for(const side of [-1,1]){
+          const px=x-uz*6.35*side,pz=z+ux*6.35*side;
+          if (streets.some(r=>nearLine(r.points,px,pz,r.width*.5+1.5))) continue;
+          if(!free('cafe',px,pz,1.4)) continue;
+          const y=addBox(px,pz,1,1,.88,'prop');
+          cafes.push({x:px,y,z:pz,ry:Math.atan2(-uz,ux),s:1});
+          break;
+        }
+      });
+    }
     const vehicular = r.surface === 'asphalt' && r.highway !== 'service' && r.highway !== 'track' && r.width >= 6;
     const pedestrian = r.highway === 'pedestrian' || r.highway === 'living_street';
     if (vehicular || (pedestrian && r.width >= 4)) {
@@ -95,6 +116,7 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
         const y = addBox(px, pz, 0.25, 0.25, 3, 'tree');
         trees.push({ x: px, y, z: pz, species: 'olive', s: rng.range(0.8, 1.15), ry: rng.range(0, Math.PI * 2) });
       });
+      if(isJaffa(r)) continue;
       // Bollards across both ends of the street.
       const p = r.points, n = p.length;
       for (const [k, j] of [[0, 2], [n - 2, n - 4]]) {
@@ -105,6 +127,7 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
         for (let b = 0; b < count; b++) {
           const o = (b - (count - 1) / 2) * 1.6;
           const bx = cx - uz * o, bz = cz + ux * o;
+          if(onTrack(bx,bz,.2)) continue;
           const y = terrain.heightAt(bx, bz);
           if (collision.queryAABB(bx - 0.2, y + 0.2, bz - 0.2, bx + 0.2, y + 1, bz + 0.2).length) continue;
           addBox(bx, bz, 0.13, 0.13, 0.9, 'prop');
@@ -141,7 +164,7 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
     trees.push({ x: t.x, y: t.y, z: t.z, species: rng.chance(0.35) ? 'cypress' : 'olive', s: t.crownRadius / 2.5, ry: rng.range(0, Math.PI * 2) });
   }
 
-  return { lamps, benches, bollards, trees };
+  return { lamps, benches, bollards, trees, cafes };
 }
 
 // -----------------------------------------------------------------------------------------------
