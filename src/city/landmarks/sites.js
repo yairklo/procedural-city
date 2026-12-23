@@ -566,7 +566,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
         const nx = uz, nz = -ux; // outward for this winding (x0,z0)->(x1,z0)->... is clockwise in x-east/z-south? checked below
         const out = ((ax + bx) / 2 - cx) * nx + ((az + bz) / 2 - cz) * nz > 0 ? 1 : -1;
         for (let s = 1.6; s < L - 1; s += 3.6) {
-          if (hash(ax + s, az - s) < 0.58) continue; // Old City walls are mostly blank
+          if (hash(ax + s, az - s) < 0.68) continue; // Old City walls are mostly blank
           kitOld.window(ax + ux * s + nx * out * 0.01, hi + H - 3.2, az + uz * s + nz * out * 0.01, ux, uz, nx * out, nz * out, 0.75, 1.4);
         }
       }
