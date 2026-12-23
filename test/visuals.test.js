@@ -74,21 +74,23 @@ test('pedestrians: faceted mannequin with clothing zones and a shadow that follo
   assert.equal(g.getAttribute('aLook').itemSize, 4);
 });
 
-test('trees: slender faceted cypress and olive with separate foliage clouds, matte leaves', () => {
+test('trees: slender cypress and wide olive made of soft leaf cards on a solid trunk, matte leaves', () => {
   const { cypress, olive } = createStreetPropGeometries();
   for (const [name, g] of [['cypress', cypress], ['olive', olive]]) {
     g.computeBoundingBox();
-    const surf = g.getAttribute('aSurf').array, nrm = g.getAttribute('normal').array;
-    let leafTris = 0, flat = 0;
-    for (let t = 0; t < surf.length / 3; t += 3) {
-      if (surf[t * 3 + 2] !== 1) continue;
+    const surf = g.getAttribute('aSurf'), nrm = g.getAttribute('normal'), pos = g.getAttribute('position'), idx = g.index;
+    let leafTris = 0, solidTris = 0, outward = 0;
+    for (let t = 0; t < idx.count; t += 3) {
+      const i = idx.getX(t);
+      if (!(surf.getZ(i) > 0)) { solidTris++; continue; }
       leafTris++;
-      assert.ok(Math.abs(surf[t * 3] - 0.95) < 1e-6, `${name}: matte foliage`);
-      const n0 = [nrm[t * 3], nrm[t * 3 + 1], nrm[t * 3 + 2]], n1 = [nrm[t * 3 + 3], nrm[t * 3 + 4], nrm[t * 3 + 5]];
-      if (Math.hypot(n0[0] - n1[0], n0[1] - n1[1], n0[2] - n1[2]) < 1e-5) flat++;
+      assert.ok(surf.getX(i) >= 0.85 && surf.getY(i) === 0, `${name}: matte foliage`);
+      // Normals follow the crown, not the card: away from the trunk axis.
+      if (nrm.getX(i) * pos.getX(i) + nrm.getZ(i) * pos.getZ(i) > 0) outward++;
     }
-    assert.ok(leafTris > 50, `${name}: has foliage`);
-    assert.equal(flat, leafTris, `${name}: every leaf face is flat-shaded (faceted, not a smooth sphere)`);
+    assert.ok(leafTris > 50 && solidTris > 20, `${name}: foliage and trunk`);
+    assert.ok(outward / leafTris > 0.8, `${name}: crown shades as one volume`);
+    assert.ok(leafTris + solidTris < 2500, `${name}: within the triangle budget`);
   }
   const c = cypress.boundingBox, o = olive.boundingBox;
   assert.ok(c.max.y > 8.5 && c.max.x - c.min.x < 2.2, 'cypress: tall and slender');
