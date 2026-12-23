@@ -1,6 +1,6 @@
 OpenShadingLanguage 1.00
 # Compiled by oslc 1.14.4.0dev
-# options: -o C:\Users\yairk\AppData\Local\Temp\tmp6fjdmu24.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
+# options: -o C:\Users\yairk\AppData\Local\Temp\tmpis6gzys3.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
 shader game_stone
 param	color	Tint	0.800000012 0.800000012 0.800000012		%read{49,49} %write{2147483647,-1}
 param	vector	Facade	0 0 0		%read{50,2679} %write{2147483647,-1} %derivs

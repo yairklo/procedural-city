@@ -1,6 +1,6 @@
 OpenShadingLanguage 1.00
 # Compiled by oslc 1.14.4.0dev
-# options: -o C:\Users\yairk\AppData\Local\Temp\tmpf2sg2qdv.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
+# options: -o C:\Users\yairk\AppData\Local\Temp\tmp3qv05bf5.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
 shader game_ground
 param	int	Kind	0		%read{29,4096} %write{2147483647,-1}
 param	color	Base	0.5 0.5 0.5		%read{27,27} %write{2147483647,-1}
