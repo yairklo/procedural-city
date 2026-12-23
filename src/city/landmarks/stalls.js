@@ -53,6 +53,13 @@ function colored(geo, hex = 0xffffff) {
   return g;
 }
 
+/** Round things: normals from the centre, so a coarse ball shades smoothly. */
+function ball(radius, detail, hex) {
+  const g = colored(new THREE.IcosahedronGeometry(radius, detail), hex), n = g.getAttribute('normal');
+  n.array.set(g.getAttribute('position').array.map((v) => v / radius));
+  return g;
+}
+
 /** A display counter 1 m wide (scaled per stall), 0.9 m deep, 0.85 m high at the back, the top tilted toward the aisle. */
 function counterGeometry() {
   const P = [];
@@ -64,7 +71,16 @@ function counterGeometry() {
   quad([-w, 0, d1], [-w, 0, d0], [-w, hB, d0], [-w, hF, d1]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  return colored(g);
+  // Joinery on the front: battens, a worn kick board and a metal lip that holds the crates.
+  // Front faces only: hundreds of counters, and nobody sees the backs of the battens.
+  const strip = (x0, x1, y0, y1, z, hex) => {
+    const f = new THREE.PlaneGeometry(x1 - x0, y1 - y0).translate((x0 + x1) / 2, (y0 + y1) / 2, z);
+    return colored(f, hex);
+  };
+  const parts = [colored(g, 0xd6d0c6)];
+  for (let i = 0; i <= 3; i++) parts.push(strip(-w + i * 0.326, -w + 0.022 + i * 0.326, 0.12, hF, d1 + 0.02, 0xffffff));
+  parts.push(strip(-w, w, 0, 0.12, d1 + 0.03, 0x6e665c));
+  return mergeColored(parts);
 }
 
 /** An open crate 0.5 x 0.36, 0.2 high (rim and sides; the heap fills it). */
@@ -77,10 +93,10 @@ function fruitGeometry() {
   const parts=[];
   for(let layer=0;layer<2;layer++){
     for(let x=0;x<4-layer;x++) for(let z=0;z<3-layer;z++){
-      const g=new THREE.IcosahedronGeometry(.064,0);
-      g.rotateY(hash(x,z)*3);
-      g.translate((x-1.5+layer*.5)*.113,.069+layer*.083,(z-1+layer*.5)*.106);
-      parts.push(colored(g,layer?0xffffff:0xd5c9b9));
+      const h=hash(x+layer*5,z);
+      const g=ball(.06+.007*h,1,[0xffffff,0xeee2d2,0xf6d9c4,0xdcd6c0][Math.floor(h*4)]);
+      g.translate((x-1.5+layer*.5)*.113+(h-.5)*.014,.066+layer*.083,(z-1+layer*.5)*.106+(hash(z,x)-.5)*.014);
+      parts.push(g);
     }
   }
   return mergeColored(parts);
@@ -221,14 +237,14 @@ const PARTS = {
  * (market goods under a roof or an awning still read in colour). */
 export function createGoodsMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 });
-  mat.customProgramCacheKey = () => 'market-goods-v1';
+  mat.customProgramCacheKey = () => 'market-goods-v2';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms?.uNight ?? { value: 0 };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // Shop and stall lights: goods keep their colour in the shade and glow warm at night.
-  totalEmissiveRadiance += diffuseColor.rgb * (0.1 + 0.35 * uNight) * vec3(1.0, 0.92, 0.8);`);
+  totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.4 * uNight) * vec3(1.0, 0.92, 0.8);`);
   };
   return mat;
 }
@@ -258,7 +274,7 @@ export function createStallKit({market=false}={}) {
       const tilt = Math.atan2(0.2, 0.9);
       if (counter && kind !== 'gallery') {
         const [cx, cy, cz] = P(0, 0, 0);
-        put('counter', cx, cy, cz, ry, width, 1, 1, [0x6b5039, 0x8a8f93, 0xd8d2c4, 0x5a3a28][Math.floor(r(1) * 4)]);
+        put('counter', cx, cy, cz, ry, width, 1, 1, [0x6b5039, 0x55625c, 0x3f5a4c, 0x5a3a28][Math.floor(r(1) * 4)]);
       }
       const cols = Math.max(2, Math.floor(width / 0.52));
       const card = (u, v, h) => { const [px, py, pz] = P(u, v, h); put('card', px, py, pz, ry, 1, 1, 1, r(u * 9 + v) < 0.8 ? 0xf4f2ea : 0xf2e070); };

@@ -134,12 +134,20 @@ export function marketArt() {
     banner(x, y, z, ry) {
       for (const turn of [0, Math.PI]) panel(x, y, z, ry + turn, 3.15, 0.84, 0.048, [0, 1792, 1024, 256]);
     },
-    build() {
+    build(uniforms) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.computeVertexNormals();
       const mat = new THREE.MeshBasicMaterial({ map: atlas(), color: 0xf3dfc6 });
+      // Lit from inside: strong at night, but by day a shop is far darker than the street.
+      mat.customProgramCacheKey = () => 'market-art';
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uNight = uniforms?.uNight ?? { value: 0 };
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uNight;')
+          .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= mix(0.5, 1.0, uNight);');
+      };
       const mesh = new THREE.Mesh(g, mat);
       mesh.name = 'Market shop signs and displays';
       return mesh;
