@@ -1,6 +1,6 @@
 # Handoff
 
-State: 2026-12-23. Integration branch: `graphics/cinematic-overhaul`. Read STATUS.md and ART_DIRECTION.md first.
+State: 2026-12-23. Integration branch: `graphics/cinematic-overhaul`. Start with README.md in this folder: it lists every document and image.
 
 ## Rules (from the owner)
 
@@ -28,8 +28,13 @@ The recorder runs on a virtual clock and waits for streaming: its videos show im
 1. **Performance.** With nothing else running: bench each quality level, record hardware, compare with
    `bench-before.json`, write PERFORMANCE.md. Then reduce cost (draw calls, shadows, LOD distances in
    `src/city/instanceLod.js`, levels in `src/render/quality.js`). Done: measured table and no visible loss in shots 01, 09, 12.
-2. **Before / after pairs.** Shots 06 and 19 were moved or added after the baseline. Rebuild the original from commit
-   `bf6e446` in a separate folder, retake those two, then capture all 19 shots of the new version. Done: 12 or more labelled pairs.
+   Being done by another agent on `graphics/performance` (folder `procedural-city-perf`). Do not start it twice.
+   **Finding for that task:** on High with a fresh browser profile, starting the game froze for seconds at a time.
+   `tools/capture/stalls.mjs` shows the time inside `getProgramInfoLog`: the page waits for shader compilation, about 35 s
+   in total in one run (other work was using the computer, so the size is rough). `src/` never calls
+   `renderer.compileAsync`. Untested ideas: compile materials with `compileAsync` before showing them, build fewer shader
+   variants, set `renderer.debug.checkShaderErrors = false` in production, start the benchmark once compilation is done.
+2. **Before / after pairs.** Done: `shots/pairs/`. Retake `shots/after/` and the pairs after any visible change.
 3. **Regression check by playing.** Walk, run, jump, glide, collide, day/night (N), quality (O), landmarks, traffic. Done: list of
    bugs with steps, and a fix with a test for each.
 4. **Videos.** Run the three recorder scenes, fix camera paths that cross walls. Done: three mp4 files, watched to the end.
@@ -40,7 +45,7 @@ The recorder runs on a virtual clock and waits for streaming: its videos show im
 
 ## Better kept with the art lead
 
-Merging and judging the four art branches, the Rabbi, the Blender experiment and its A-D comparison, light and colour
+The Rabbi, Blender work, street trees and house fronts, light and colour
 grading, the stone shader, and the independent visual review.
 
 ## Art branches
@@ -50,6 +55,6 @@ grading, the stone shader, and the independent visual review.
 | `graphics/vegetation` | trees, plants, props | MERGED. Weak: large leaves near the camera, solid tree shadows |
 | `graphics/character` | the Rabbi, gait, tallit cloth | MERGED. Weak: coat bulges over a bent knee, tallit bunches after a hard landing, low-poly hands; walking speed has no key |
 | `graphics/crowd` | residents, vehicles | MERGED. Vehicle lights at night and the bus were never seen in the game. Weak: smooth headscarves, bunched groups, dark people at night, plastic car paint |
-| `graphics/blender-experiment` | versions B and C, baked limestone textures | version C near done, comparison not written |
+| `graphics/blender-experiment` | versions B and C, baked limestone textures | MERGED. See RENDERING_EXPERIMENT.md |
 
 Their worktrees are under `.claude/worktrees/` and may hold uncommitted work: never delete them without checking.

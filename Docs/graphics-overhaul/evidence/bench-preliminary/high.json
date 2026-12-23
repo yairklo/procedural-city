@@ -1,0 +1,42 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon (TM) Graphics (0x000015E7) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "resolution": "1600x900",
+ "phases": [
+  {
+   "phase": "street",
+   "frames": 4,
+   "avgFps": 0.4,
+   "medianMs": 2943.8,
+   "p95Ms": 5689.1,
+   "onePercentLowFps": 0.2,
+   "drawCalls": 644,
+   "trianglesK": 9987
+  },
+  {
+   "phase": "rooftops",
+   "frames": 112,
+   "avgFps": 14,
+   "medianMs": 68.5,
+   "p95Ms": 104.1,
+   "onePercentLowFps": 6.6,
+   "drawCalls": 654,
+   "trianglesK": 9869
+  },
+  {
+   "phase": "aerial",
+   "frames": 74,
+   "avgFps": 9.1,
+   "medianMs": 88.8,
+   "p95Ms": 266.3,
+   "onePercentLowFps": 2.1,
+   "drawCalls": 723,
+   "trianglesK": 10375
+  }
+ ],
+ "jsHeapMB": 538,
+ "memory": {
+  "geometries": 269,
+  "textures": 34
+ },
+ "query": "quality=high"
+}

@@ -1,0 +1,44 @@
+[
+ {
+  "wanted": 1.4,
+  "speed": 1.4,
+  "stances": 9,
+  "perStanceCm": 0.1,
+  "slideSpeed": 0
+ },
+ {
+  "wanted": 2.2,
+  "speed": 2.2,
+  "stances": 11,
+  "perStanceCm": 0.6,
+  "slideSpeed": 0.02
+ },
+ {
+  "wanted": 3.2,
+  "speed": 3.2,
+  "stances": 10,
+  "perStanceCm": 0.2,
+  "slideSpeed": 0.01
+ },
+ {
+  "wanted": 4.5,
+  "speed": 4.5,
+  "stances": 11,
+  "perStanceCm": 0,
+  "slideSpeed": 0
+ },
+ {
+  "wanted": 6,
+  "speed": 6,
+  "stances": 12,
+  "perStanceCm": 0.4,
+  "slideSpeed": 0.03
+ },
+ {
+  "wanted": 8,
+  "speed": 8,
+  "stances": 14,
+  "perStanceCm": 0.9,
+  "slideSpeed": 0.09
+ }
+]
