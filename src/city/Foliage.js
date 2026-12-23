@@ -259,9 +259,9 @@ function olive(p, r, twigs) {
       for (let i = 0; i < 11; i++) {
         const t = 0.15 + 0.85 * (i / 10), x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
         for (const s of [-1, 1]) {
-          const silver = r() < 0.3;
+          const silver = r() < 0.34;
           p.leaf(x, y, a + s * (0.55 + 0.5 * r()) * (1.15 - 0.5 * t), 0.072 + 0.024 * r(), 0.017,
-            rgb(silver ? pick([0xa3a68e, 0x979b84], r) : pick([0x747a56, 0x686f4c, 0x7f8460], r)), k * (0.9 + 0.2 * r()), { belly: 0.45 });
+            rgb(silver ? pick([0xaeb29d, 0xa0a58f], r) : pick([0x7d8464, 0x71795a, 0x888e6e], r)), k * (0.9 + 0.2 * r()), { belly: 0.45 });
         }
       }
     },
@@ -318,7 +318,7 @@ export function paintFoliageAtlas(size = 1024) {
   const n = size / GRID;
   const base = new Float32Array(size * size * 4);
   for (const [name, [c, r]] of Object.entries(CELLS)) {
-    const p = painter(n, { olive: 0x73785a, olive2: 0x73785a, cypress: 0x4c5b3e, cypress2: 0x4c5b3e, pine: 0x65744a, bougainvillea: 0x8a4a66, dryGrass: 0xae9f6c, grass: 0x82865a, rosemary: 0x728062 }[name] ?? 0x637141);
+    const p = painter(n, { olive: 0x81876b, olive2: 0x81876b, cypress: 0x4c5b3e, cypress2: 0x4c5b3e, pine: 0x65744a, bougainvillea: 0x8a4a66, dryGrass: 0xae9f6c, grass: 0x82865a, rosemary: 0x728062 }[name] ?? 0x637141);
     PAINT[name](p, random(c * 31 + r * 977 + 5));
     for (let j = 0; j < n; j++) base.set(p.px.subarray(j * n * 4, (j + 1) * n * 4), ((r * n + j) * size + c * n) * 4);
   }

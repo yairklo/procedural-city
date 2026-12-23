@@ -32,8 +32,8 @@ export function oliveFar() {
   k.use('bark');
   k.tube([V(0, -0.1, 0), V(-0.1, 2.3, 0.05)], [0.3, 0.16], 3, 0x80766a);
   const heart = V(-0.15, 2.65, 0.05);
-  k.core(V(-0.1, 2.85, 0.05), 1.3, 0.75, 1.28, 0xb8b8a8, heart, 3, 'olive');
-  k.cluster(V(-0.1, 2.85, 0.05), 1.45, 12, ['olive', 'olive2'], { squash: 0.62, size: 1.35, heart, radius: 1.8, seed: 2, tints: OLIVE_TINTS, inner: 0.5 });
+  k.core(V(-0.1, 2.85, 0.05), 1.6, 0.95, 1.58, 0xb8b8a8, heart, 3, 'olive');
+  k.cluster(V(-0.1, 2.85, 0.05), 1.65, 13, ['olive', 'olive2'], { squash: 0.62, size: 1.35, heart, radius: 1.8, seed: 2, tints: OLIVE_TINTS, inner: 0.5 });
   return k.bake();
 }
 
@@ -123,8 +123,8 @@ export function shadeFar() {
   k.use('bark');
   k.tube([V(0, -0.38, 0), V(0.07, 3.6, 0.05)], [0.24, 0.14], 3, 0x8d806f);
   const heart = V(0.05, 4.6, 0);
-  k.core(V(0.05, 4.85, 0), 2.25, 1.35, 2.25, 0xb0b0a0, heart, 5, 'broad');
-  k.cluster(V(0.05, 4.85, 0), 2.6, 18, ['broad', 'broad2'], { squash: 0.68, size: 1.2, heart, radius: 2.9, seed: 4, inner: 0.5, low: -0.6 });
+  k.core(V(0.05, 4.85, 0), 2.85, 1.75, 2.85, 0xb0b0a0, heart, 5, 'broad');
+  k.cluster(V(0.05, 4.85, 0), 3.0, 20, ['broad', 'broad2'], { squash: 0.68, size: 1.2, heart, radius: 2.9, seed: 4, inner: 0.5, low: -0.6 });
   return k.bake();
 }
 
