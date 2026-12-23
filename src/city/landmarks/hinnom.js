@@ -653,9 +653,10 @@ export function buildHinnom(data, { projection, terrain, collision, uniforms, pr
     stats.triangles += mesh.geometry.getAttribute('position').count / 3;
   }
   const instanced = [];
+  const treeLods = [];
   if (props?.material) {
     const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
-    for (const [kind, geo, tint] of [['olive', props.olive, 0xe8eee0], ['cypress', props.cypress, 0xffffff]]) {
+    for (const [kind, geo, farGeo, tint] of [['olive', props.olive, props.oliveFar, 0xe8eee0], ['cypress', props.cypress, props.cypressFar, 0xffffff]]) {
       const list = trees[kind];
       if (!geo || !list.length) continue;
       const im = new THREE.InstancedMesh(geo, props.material, list.length);
@@ -669,11 +670,14 @@ export function buildHinnom(data, { projection, terrain, collision, uniforms, pr
         const r = 0.3 * t.s;
         addBox({ minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r, minY: t.y, maxY: t.y + (kind === 'olive' ? 2.2 : 6) * t.s }, 'tree', `hinnom-${kind}`);
       });
+      im.computeBoundingBox();
       im.computeBoundingSphere();
       im.castShadow = true;
+      if (props.material.userData?.depthMaterial) im.customDepthMaterial = props.material.userData.depthMaterial;
       im.receiveShadow = true;
       group.add(im);
       instanced.push(im);
+      if (farGeo) treeLods.push({ im, near: geo, far: farGeo, box: im.boundingBox });
       stats[kind === 'olive' ? 'olives' : 'cypresses'] = list.length;
       stats.triangles += list.length * (geo.getAttribute('position').count / 3);
     }
@@ -683,6 +687,13 @@ export function buildHinnom(data, { projection, terrain, collision, uniforms, pr
     group,
     material,
     stats,
+    update(position) {
+      if (!position) return;
+      for (const t of treeLods) {
+        const want = t.box.distanceToPoint(position) > 90 ? t.far : t.near;
+        if (t.im.geometry !== want) t.im.geometry = want;
+      }
+    },
     dispose() {
       collision?.removeGroup?.(COLLISION_GROUP);
       for (const o of group.children) if (!o.isInstancedMesh) o.geometry?.dispose();

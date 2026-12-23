@@ -811,6 +811,27 @@ function solarHeaterGeometry() {
   for (const g of [tank, panel, frame]) g.dispose();
   return merged;
 }
+
+/** Lighter stand-in for distant rooftops: 4-sided tank and tilted collector (16 tris vs 48). */
+function solarFarGeometry() {
+  const part = (geo, hex) => {
+    const g = geo.toNonIndexed();
+    geo.dispose();
+    g.deleteAttribute('uv');
+    const c = new THREE.Color(hex);
+    const col = new Float32Array(g.getAttribute('position').count * 3);
+    for (let i = 0; i < col.length; i += 3) { col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  };
+  const tank = part(new THREE.BoxGeometry(0.62, 1.95, 0.62).translate(0, 0.975, -0.75), COLORS.solarTank);
+  const top = new THREE.PlaneGeometry(0.95, 1.6).rotateX(-Math.PI / 2 + SOLAR_TILT).translate(0, 0.35 + Math.sin(SOLAR_TILT) * 0.8, 0.3);
+  const back = top.clone(); back.setIndex([...top.index.array].reverse()); back.computeVertexNormals();
+  const topPart = part(top, COLORS.solarPanel), backPart = part(back, COLORS.solarFrame);
+  const merged = mergeGeometries([tank, topPart, backPart], false);
+  for (const g of [tank, topPart, backPart]) g.dispose();
+  return merged;
+}
 // Footprint of one solar water heater relative to its anchor (tank behind, collector in front,
 // facing south = +Z). Used for placement and as its collision box.
 const SOLAR_BOX = { minX: -0.5, maxX: 0.5, minZ: -1.1, maxZ: 0.95, height: 1.95 };
@@ -1729,6 +1750,7 @@ export function createCityMaterials(uniforms, options = {}) {
     balcony: balconyGeometry(),
     arch: archGeometry(),
     solar: solarHeaterGeometry(),
+    solarFar: solarFarGeometry(),
     box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
     trunk: new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0),
     crown: new THREE.IcosahedronGeometry(1, 1),
@@ -1841,7 +1863,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     // anchors are the lantern glass and the terracotta trough of wallFittings().
     const whole = (it) => ({ ...it, sx: 1, sy: 1, sz: 1, color: 0xffffff });
     const TROUGH = 0x944b32, WALL_METAL = new Set([0xdac7a8, 0x675748, 0x463e36, 0x302e2a]); // copings and rainwater pipes
-    inst('Brackets', 'ac', 'box', fittings.metal.filter((m) => WALL_METAL.has(m.color)), {detail:true});
+    inst('Brackets', 'ac', 'box', fittings.metal.filter((m) => WALL_METAL.has(m.color)), {detail:true, cast:false});
     inst('WallLanterns', 'props', 'wallLantern', fittings.panes.map(whole), {detail:true});
     inst('WindowBoxes', 'props', 'windowBox', fittings.metal.filter((m) => m.color === TROUGH).map(whole), {detail:true});
     const { solar, ac } = chunk.roofProps;
@@ -1855,9 +1877,9 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       inst('Lanterns', 'props', 'lamp', st.lamps.map((l) => item(l)), { detail: true });
       inst('Benches', 'props', 'bench', st.benches.map((b) => item(b)), { detail: true });
       inst('Bollards', 'props', 'bollard', st.bollards.map((b) => item(b)), { detail: true });
-      inst('Cypresses', 'props', 'cypress', st.trees.filter((t) => t.species === 'cypress').map((t) => item(t)));
-      inst('Olives', 'props', 'olive', st.trees.filter((t) => t.species === 'olive' && !t.variety).map((t) => item(t)));
-      for (const [name, key] of [['Pines', 'pine'], ['ShadeTrees', 'canopy']]) inst(name, 'props', key, st.trees.filter((t) => t.variety === key).map((t) => item(t)));
+      inst('Cypresses', 'props', 'cypress', st.trees.filter((t) => t.species === 'cypress').map((t) => item(t)), { detail: true });
+      inst('Olives', 'props', 'olive', st.trees.filter((t) => t.species === 'olive' && !t.variety).map((t) => item(t)), { detail: true });
+      for (const [name, key] of [['Pines', 'pine'], ['ShadeTrees', 'canopy']]) inst(name, 'props', key, st.trees.filter((t) => t.variety === key).map((t) => item(t)), { detail: true });
       const awning = (a) => ({ x: a.x, y: a.y, z: a.z, sx: a.w, sy: 1, sz: a.d, ry: a.ry, color: a.color });
       inst('AwningsStriped', 'awningStriped', 'awning', (st.awnings ?? []).filter((a) => a.striped).map(awning), { detail: true });
       inst('AwningsSolid', 'awningSolid', 'awning', (st.awnings ?? []).filter((a) => !a.striped).map(awning), { detail: true });
@@ -1883,15 +1905,73 @@ function treeParts(chunk, parts) {
 }
 
 /** Turns chunk parts into a group of meshes with the shared materials. */
+const MEDIUM_TREES = new Set(['cypressFar', 'oliveFar', 'pineFar', 'canopyFar']);
+
+/** Bakes a medium cell's four far-tree species into one static mesh (1 draw call instead of 4). */
+function mergeMediumTrees(treeParts, geometries) {
+  const baked = [];
+  const mat = new THREE.Matrix4(), nmat = new THREE.Matrix3();
+  // Foliage.js evaluates fRoot=(0,0,0) on non-instanced meshes -> base tint (0.8944, 0.86, 0.7654).
+  const invR = 1 / (1.04 * 0.86), invG = 1 / 0.86, invB = 1 / (0.89 * 0.86);
+  const fract = (x) => x - Math.floor(x);
+  for (const part of treeParts) {
+    const src = geometries[part.geometry];
+    if (!src) continue;
+    const vCount = src.getAttribute('position').count;
+    for (let i = 0; i < part.count; i++) {
+      const g = src.clone();
+      mat.fromArray(part.matrices, i * 16);
+      nmat.getNormalMatrix(mat);
+      const tx = part.matrices[i * 16 + 12], tz = part.matrices[i * 16 + 14];
+      const hx = fract(Math.sin(tx * 12.99 + tz * 78.23) * 4375.85);
+      const hy = fract(Math.sin(tx * 39.35 + tz * 11.14) * 4375.85);
+      const shade = 0.86 + 0.26 * hy;
+      const tr = (1.04 + (0.93 - 1.04) * hx) * shade * invR;
+      const tg = shade * invG;
+      const tb = (0.89 + (1.03 - 0.89) * hx) * shade * invB;
+      const pArr = g.getAttribute('position').array, nArr = g.getAttribute('normal').array;
+      const cArr = g.getAttribute('color').array, sArr = g.getAttribute('aSurf').array;
+      const e = mat.elements, ne = nmat.elements;
+      for (let v = 0; v < vCount; v++) {
+        const o = v * 3;
+        const x = pArr[o], y = pArr[o + 1], z = pArr[o + 2];
+        pArr[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        pArr[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        pArr[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const nx = nArr[o], ny = nArr[o + 1], nz = nArr[o + 2];
+        const rx = ne[0] * nx + ne[3] * ny + ne[6] * nz;
+        const ry = ne[1] * nx + ne[4] * ny + ne[7] * nz;
+        const rz = ne[2] * nx + ne[5] * ny + ne[8] * nz;
+        const rl = Math.hypot(rx, ry, rz) || 1;
+        nArr[o] = rx / rl; nArr[o + 1] = ry / rl; nArr[o + 2] = rz / rl;
+        if (sArr[o + 2] !== 0) {
+          cArr[o] *= tr; cArr[o + 1] *= tg; cArr[o + 2] *= tb;
+        }
+      }
+      baked.push(g);
+    }
+  }
+  if (!baked.length) return null;
+  const merged = mergeGeometries(baked, false);
+  for (const g of baked) g.dispose();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 export function assembleChunk(parts, M, name = 'Chunk') {
   const group = new THREE.Group();
   group.name = name;
   const owned = [];
-  const detailMeshes = [], lods = [];
+  const detailMeshes = [], lods = [], lampPools = [], mediumTrees = [];
   for (const part of parts) {
+    if (part.type === 'instances' && !part.detail && !part.cast && MEDIUM_TREES.has(part.geometry)) {
+      mediumTrees.push(part);
+      continue;
+    }
     let obj;
-    if (part.type === 'instances' && LOD[part.geometry]) {
-      const batch = new LodBatch(part, M.geometries, M[part.material], LOD[part.geometry]);
+    const lod = part.type === 'instances' ? (LOD[part.geometry] ?? LOD[part.name]) : null;
+    if (lod) {
+      const batch = new LodBatch(part, M.geometries, M[part.material], lod);
       lods.push(batch);
       group.add(...batch.meshes);
       continue;
@@ -1909,12 +1989,24 @@ export function assembleChunk(parts, M, name = 'Chunk') {
       obj.computeBoundingSphere();
       obj.userData.detail = part.detail;
       if (part.detail) detailMeshes.push(obj);
+      if (part.name === 'LampPools') lampPools.push(obj);
     }
     obj.name = part.name;
     obj.castShadow = part.cast;
     if (obj.material.userData.depthMaterial) obj.customDepthMaterial = obj.material.userData.depthMaterial;
     obj.receiveShadow = part.receive;
     group.add(obj);
+  }
+  if (mediumTrees.length) {
+    const geo = mergeMediumTrees(mediumTrees, M.geometries);
+    if (geo) {
+      owned.push(geo);
+      const m = new THREE.Mesh(geo, M.props);
+      m.name = 'MediumTrees';
+      m.castShadow = false;
+      m.receiveShadow = true;
+      group.add(m);
+    }
   }
   group.traverse((obj) => {
     obj.matrixAutoUpdate = false;
@@ -1925,6 +2017,7 @@ export function assembleChunk(parts, M, name = 'Chunk') {
     group,
     detailMeshes,
     lods,
+    lampPools,
     dispose() {
       for (const g of owned) g.dispose();
       group.traverse((obj) => obj.isInstancedMesh && obj.dispose());

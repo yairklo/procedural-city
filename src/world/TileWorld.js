@@ -497,6 +497,8 @@ export class TileWorld {
     }
     if (parts?.length) {
       cell.view = assembleChunk(parts, this.materials, `Chunk(${cell.id}:${level})`);
+      const nightOn = this.uniforms.uNight.value > 0.01;
+      for (const lp of cell.view.lampPools ?? []) lp.visible = nightOn;
       this.group.add(cell.view.group);
       this.onChunkBuilt?.(cell.view.group, cell);
     }
@@ -530,6 +532,10 @@ export class TileWorld {
 
   setNight(v) {
     this.uniforms.uNight.value = v;
+    const nightOn = v > 0.01;
+    for (const cell of this.cells.values()) {
+      for (const lp of cell.view?.lampPools ?? []) lp.visible = nightOn;
+    }
   }
 
   // ------------------------------------------------------------------------------------------

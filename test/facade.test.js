@@ -54,3 +54,17 @@ test('adaptive resolution goes down under load, back up, and stays in range', ()
   for (let i = 0; i < 6000; i++) a.update(0.008);
   assert.equal(a.scale, 1);
 });
+
+test('LodBatch carries detail & shadow-cascade metadata and skips shadows on small stand-ins', () => {
+  const matrices = new Float32Array(16), colors = new Float32Array(3).fill(1);
+  new THREE.Matrix4().toArray(matrices, 0);
+  const g = { a: new THREE.BoxGeometry(), b: new THREE.BoxGeometry() };
+  const small = new LodBatch({ geometry: 'a', name: 'prop', count: 1, matrices, colors, cast: true, receive: true, detail: true }, g, new THREE.MeshBasicMaterial(), { near: 40, far: 200, standIn: 'b', shadowCascades: 1 });
+  assert.equal(small.full.userData.detail, true);
+  assert.equal(small.full.userData.shadowCascades, 1);
+  assert.equal(small.full.castShadow, true);
+  assert.equal(small.standIn.castShadow, false);
+  const tree = new LodBatch({ geometry: 'a', name: 'tree', count: 1, matrices, colors, cast: true, receive: true, detail: true }, g, new THREE.MeshBasicMaterial(), { near: 55, far: 4000, standIn: 'b', shadowCascades: 2, standInShadow: true });
+  assert.equal(tree.standIn.castShadow, true);
+  assert.equal(tree.standIn.userData.shadowCascades, 2);
+});

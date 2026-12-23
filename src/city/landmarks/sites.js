@@ -120,7 +120,9 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     return mesh;
   };
   let fruit;
+  const culledStalls = [];
   const finishKit = (kit, name) => {
+    const far = name === 'West' ? 240 : 220;
     for (const mesh of kit.build(goodsMaterial)) {
       if(name==='Market' && mesh.name==='Stalls(heap)'){
         fruit=fruitPool(mesh);
@@ -129,6 +131,8 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
         stats.meshes++;
       }
       mesh.name = `Sites(${name}:${mesh.name})`;
+      mesh.computeBoundingBox();
+      culledStalls.push({ mesh, box: mesh.boundingBox, far });
       group.add(mesh);
       disposables.push(mesh.geometry);
       stats.meshes++;
@@ -774,7 +778,8 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
   finish(west, 'West');
   finishKit(westKit, 'West');
   // Trees: Mamilla's olives; the esplanade's olives, cypresses and pines (darker, larger olives).
-  const plant = (name, geo, list, tint) => {
+  const treeLods = [];
+  const plant = (name, geo, farGeo, list, tint) => {
     if (!list.length || !geo || !props?.material) return;
     const im = new THREE.InstancedMesh(geo, props.material, list.length);
     im.name = `Sites(${name})`;
@@ -784,15 +789,18 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
       im.setColorAt(i, col.setHex(t.tint ?? tint));
       addBox({ minX: t.x - 0.3 * t.s, maxX: t.x + 0.3 * t.s, minZ: t.z - 0.3 * t.s, maxZ: t.z + 0.3 * t.s, minY: t.y, maxY: t.y + 2 * t.s }, 'tree', name);
     });
+    im.computeBoundingBox();
     im.computeBoundingSphere();
     im.castShadow = true;
+    if (props.material.userData?.depthMaterial) im.customDepthMaterial = props.material.userData.depthMaterial;
     im.receiveShadow = true;
     group.add(im);
+    if (farGeo) treeLods.push({ im, near: geo, far: farGeo, box: im.boundingBox });
     stats.meshes++;
   };
-  plant('Mamilla:olives', props?.olive, trees, 0xe8eee0);
-  plant('Esplanade:olives', props?.olive, esTrees.filter((t) => t.kind !== 'cypress').map((t) => (t.kind === 'pine' ? { ...t, s: t.s * 1.5, tint: 0x9aa890 } : t)), 0xe8eee0);
-  plant('Esplanade:cypresses', props?.cypress, esTrees.filter((t) => t.kind === 'cypress'), 0xffffff);
+  plant('Mamilla:olives', props?.olive, props?.oliveFar, trees, 0xe8eee0);
+  plant('Esplanade:olives', props?.olive, props?.oliveFar, esTrees.filter((t) => t.kind !== 'cypress').map((t) => (t.kind === 'pine' ? { ...t, s: t.s * 1.5, tint: 0x9aa890 } : t)), 0xe8eee0);
+  plant('Esplanade:cypresses', props?.cypress, props?.cypressFar, esTrees.filter((t) => t.kind === 'cypress'), 0xffffff);
 
   // Busy zones for the pedestrians: the market, the souks, Mamilla, downtown.
   const busyZones = [];
@@ -818,7 +826,15 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
     goodsMaterial,
     stats,
     busyZones, vendors,
-    update(position){ fruit?.update(position); },
+    update(position) {
+      fruit?.update(position);
+      if (!position) return;
+      for (const s of culledStalls) s.mesh.visible = s.box.distanceToPoint(position) < s.far;
+      for (const t of treeLods) {
+        const want = t.box.distanceToPoint(position) > 120 ? t.far : t.near;
+        if (t.im.geometry !== want) t.im.geometry = want;
+      }
+    },
     dispose() {
       collision?.removeGroup?.(COLLISION_GROUP);
       for (const g of disposables) g.dispose();
