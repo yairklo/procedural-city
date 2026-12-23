@@ -16,8 +16,8 @@ const v3 = (a) => `vec3(${a.map((x) => x.toFixed(5)).join(', ')})`;
 
 /** Linear HDR radiances (sunlit limestone is ~0.7). */
 export const SKY = Object.freeze({
-  zenith: [0.06, 0.165, 0.42],
-  mid: [0.17, 0.32, 0.56],
+  zenith: [0.038, 0.12, 0.36],
+  mid: [0.12, 0.26, 0.52],
   horizon: [0.52, 0.57, 0.62],
   sunHaze: [1.25, 0.86, 0.5],
   hazeDay: [0.4, 0.46, 0.53],
@@ -69,7 +69,7 @@ vec3 daySky(vec3 d) {
   float h = max(d.y, 0.0);
   float mu = max(dot(d, SUN), 0.0);
   vec3 c = mix(${v3(SKY.horizon)}, ${v3(SKY.mid)}, smoothstep(0.0, 0.24, h));
-  c = mix(c, ${v3(SKY.zenith)}, smoothstep(0.14, 0.95, h));
+  c = mix(c, ${v3(SKY.zenith)}, smoothstep(0.1, 0.7, h));
   // Gold low toward the sun, a faint rose-grey belt opposite.
   float low = exp(-h * 5.0);
   float az = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(SUN.xz));
