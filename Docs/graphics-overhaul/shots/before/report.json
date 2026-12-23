@@ -1,0 +1,151 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon (TM) Graphics (0x000015E7) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "width": 1600,
+ "height": 900,
+ "shots": [
+  {
+   "id": "01-jaffa-street",
+   "ms": 53.3,
+   "calls": 530,
+   "tris": 11195985,
+   "geometries": 158,
+   "textures": 40
+  },
+  {
+   "id": "02-jaffa-west",
+   "ms": 40.4,
+   "calls": 436,
+   "tris": 8216322,
+   "geometries": 197,
+   "textures": 42
+  },
+  {
+   "id": "03-mahane-yehuda",
+   "ms": 43.3,
+   "calls": 451,
+   "tris": 8239795,
+   "geometries": 157,
+   "textures": 42
+  },
+  {
+   "id": "04-etz-haim",
+   "ms": 42.4,
+   "calls": 453,
+   "tris": 7564001,
+   "geometries": 160,
+   "textures": 42
+  },
+  {
+   "id": "05-old-city-alley",
+   "ms": 112.4,
+   "calls": 539,
+   "tris": 22816472,
+   "geometries": 179,
+   "textures": 42
+  },
+  {
+   "id": "06-jaffa-gate-walls",
+   "ms": 114.3,
+   "calls": 565,
+   "tris": 22146842,
+   "geometries": 179,
+   "textures": 42
+  },
+  {
+   "id": "07-western-wall",
+   "ms": 87,
+   "calls": 517,
+   "tris": 19480388,
+   "geometries": 196,
+   "textures": 42
+  },
+  {
+   "id": "08-katamon-homes",
+   "ms": 38.7,
+   "calls": 214,
+   "tris": 6457044,
+   "geometries": 121,
+   "textures": 42
+  },
+  {
+   "id": "09-rooftops-centre",
+   "ms": 54.8,
+   "calls": 478,
+   "tris": 10167803,
+   "geometries": 177,
+   "textures": 42
+  },
+  {
+   "id": "10-rooftops-oldcity",
+   "ms": 92,
+   "calls": 507,
+   "tris": 24617521,
+   "geometries": 194,
+   "textures": 42
+  },
+  {
+   "id": "11-aerial-city",
+   "ms": 69.3,
+   "calls": 488,
+   "tris": 10417619,
+   "geometries": 186,
+   "textures": 42
+  },
+  {
+   "id": "12-aerial-oldcity",
+   "ms": 70.1,
+   "calls": 500,
+   "tris": 13426994,
+   "geometries": 185,
+   "textures": 42
+  },
+  {
+   "id": "13-sun-backlit",
+   "ms": 48.6,
+   "calls": 450,
+   "tris": 9030426,
+   "geometries": 181,
+   "textures": 42
+  },
+  {
+   "id": "14-player-jaffa",
+   "ms": 60.2,
+   "calls": 495,
+   "tris": 10851439,
+   "geometries": 222,
+   "textures": 42
+  },
+  {
+   "id": "15-player-close",
+   "ms": 46.6,
+   "calls": 412,
+   "tris": 8141830,
+   "geometries": 228,
+   "textures": 42
+  },
+  {
+   "id": "16-jaffa-night",
+   "ms": 59.4,
+   "calls": 497,
+   "tris": 10838234,
+   "geometries": 229,
+   "textures": 42
+  },
+  {
+   "id": "17-aerial-night",
+   "ms": 57.9,
+   "calls": 508,
+   "tris": 13467394,
+   "geometries": 185,
+   "textures": 42
+  },
+  {
+   "id": "18-market-night",
+   "ms": 43.5,
+   "calls": 445,
+   "tris": 8058531,
+   "geometries": 152,
+   "textures": 42
+  }
+ ]
+}
