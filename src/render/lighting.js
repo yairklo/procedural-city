@@ -27,7 +27,7 @@ const LOOK = {
   night: {
     // Moonlight from above, warm bounce of the street lamps from below.
     fog: rgb(SKY.hazeNight), haze: 0.0003, glow: 0,
-    hemiSky: new THREE.Color(0x3d5284), hemiGround: new THREE.Color(0x5e4229), hemi: 0.34,
+    hemiSky: new THREE.Color(0x3d5284), hemiGround: new THREE.Color(0xa06a3a), hemi: 0.85,
     sun: new THREE.Color(0xa8bcff), sunIntensity: 0.34, env: 0.04, exposure: 1.25,
   },
 };

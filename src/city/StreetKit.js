@@ -10,9 +10,9 @@ const STEEL = 0x8b9092, DARK = 0x34383a;
 
 function manhole() {
   const { add, box, bake } = assembly();
-  add(new THREE.CylinderGeometry(0.36, 0.38, 0.03, 20).translate(0, 0, 0), 0x77746c);
-  add(new THREE.CylinderGeometry(0.31, 0.31, 0.012, 20).translate(0, 0.016, 0), 0x45433f);
-  for (let i = -2; i <= 2; i++) box(i * 0.1, 0.024, 0, 0.035, 0.008, 0.5 - Math.abs(i) * 0.09, 0x5d5a55);
+  add(new THREE.CylinderGeometry(0.36, 0.38, 0.03, 20).translate(0, 0, 0), 0x8f897c);
+  add(new THREE.CylinderGeometry(0.31, 0.31, 0.012, 20).translate(0, 0.016, 0), 0x5f5b53);
+  for (let i = -2; i <= 2; i++) box(i * 0.1, 0.024, 0, 0.035, 0.008, 0.5 - Math.abs(i) * 0.09, 0x79746a);
   return bake();
 }
 function gully() {
@@ -136,7 +136,8 @@ export function streetFurniture({ roads, terrain, rng, collision }) {
         });
       }
     } else if (r.width >= 3.5 && L > 14) {
-      each(r.points, 38, rng.range(5, 30), (x, z, ux, uz) => put('manhole', x + uz * 0.8, z - ux * 0.8, rng.next() * 3, terrain.heightAt(x + uz * 0.8, z - ux * 0.8) + 0.05));
+      const mo = isJaffa(r) ? 2.3 : 0.8; // clear of the rails
+      each(r.points, 38, rng.range(5, 30), (x, z, ux, uz) => put('manhole', x + uz * mo, z - ux * mo, rng.next() * 3, terrain.heightAt(x + uz * mo, z - ux * mo) + 0.05));
       each(r.points, 44, rng.range(5, 30), (x, z, ux, uz) => { const s = rng.chance(0.5) ? 1 : -1, o = Math.max(1, hw - 0.9) * s; stand('litterBin', x - uz * o, z + ux * o, 0, 0.26, 0.26, 0.95, r); });
     }
   }

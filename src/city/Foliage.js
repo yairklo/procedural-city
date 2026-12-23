@@ -477,7 +477,7 @@ void RE_Direct_Foliage(const in IncidentLight light, const in vec3 pos, const in
 #undef RE_Direct
 #define RE_Direct RE_Direct_Foliage`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * (0.15 + 3.0 * uNight);
+  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * (0.15 + 1.9 * uNight);
   // Light bounced around inside the crown: shaded leaves keep a little of their colour.
   totalEmissiveRadiance += diffuseColor.rgb * step(0.001, abs(vSurf.z)) * 0.17 * (1.0 - 0.9 * uNight);`);
   };

@@ -26,7 +26,7 @@ export function createStoneMaterial(uniforms, floorHeight, { rooms = true } = {}
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0 });
   const atlas = bazaarAtlas(), street = streetShopAtlas();
   mat.addEventListener('dispose', () => { atlas?.dispose(); street?.dispose(); });
-  mat.customProgramCacheKey = () => `jerusalem-stone-v8-${rooms}`;
+  mat.customProgramCacheKey = () => `jerusalem-stone-v10-${rooms}`;
   const s = sunDirection();
 
   mat.onBeforeCompile = (shader) => {
@@ -240,7 +240,8 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       float aam = fwidth(w) + 1e-4;
       vec2 hsS = isOld ? vec2(1.1, 1.3) : isDown ? vec2(min(2.0, sb * 0.5 - 0.22), 1.25) : vec2(min(1.55, sb * 0.5 - 0.22), 1.15);
       vec2 pS = vec2(sp.x, sp.y - (isOld ? 1.3 : 1.45));
-      float dS = cityOpening(pS, hsS, isOld);
+      bool archS = isOld || (isDown && cityHash(vec3(seed, 21.0, 4.0)) > 0.55); // some fronts stand in round arches
+      float dS = cityOpening(pS, hsS, archS);
       float front = 1.0 - smoothstep(-aam, aam, dS);
       float surround = max(0.0, (1.0 - smoothstep(-aam, aam, dS - (isOld ? 0.2 : 0.14))) - front);
       float signBand = isOld ? 0.0 : cityBox(vec2(sp.x, sp.y - 2.95), vec2(hsS.x + 0.2, isDown ? 0.3 : 0.22), aam);
@@ -250,7 +251,7 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       float depth = shut > 0.5 ? 0.12 : 0.3;
       float near = 1.0 - smoothstep(0.02, 0.12, aam);
       vec2 inner = pS + v.xy / v.z * depth * near;
-      float dI = cityOpening(inner, hsS, isOld);
+      float dI = cityOpening(inner, hsS, archS);
       float side = smoothstep(0.0, aam * 2.0 + 0.004, dI) * front;
       vec2 local = vec2(0.5, -0.5) * clamp(inner / hsS, -1.0, 1.0) + 0.5; // the tangent points left from the street
       vec2 tile = isOld ? vec2(mod(floor(k1 * 8.0), 4.0), floor(k1 * 2.0)) : vec2(floor(k1 * 4.0), floor(fract(k1 * 4.0) * 4.0));
@@ -277,7 +278,7 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       cityBump *= 1.0 - max(front, signBand);
       if (front > 0.5) {
         vec2 lit = inner + sun.xy / max(sun.z, 0.02) * depth;
-        citySun = sun.z > 0.0 ? 1.0 - smoothstep(-0.02, 0.05, cityOpening(lit, hsS, isOld)) : 0.0;
+        citySun = sun.z > 0.0 ? 1.0 - smoothstep(-0.02, 0.05, cityOpening(lit, hsS, archS)) : 0.0;
         cityAo *= mix(0.75, 1.0, 1.0 - near);
       }
       cityGlass = front * (1.0 - shut) * (1.0 - side) * 0.75;
@@ -302,7 +303,7 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       if (!isOld && !isHist && !door && k0 > 0.8) hs.x *= 0.58;                    // a bathroom window now and then
       if (door) { hs = vec2(isHist ? 0.6 : 0.95, 1.12); pm.y = (f.y + 0.5) * FLOOR_H - 1.2; }
       hs.x = min(hs.x, bay * 0.5 - 0.3);
-      bool arched = isOld || (isHist && look > 0.4);
+      bool arched = isOld || (isHist && look > 0.4) || (isDown && look > 0.62);
       float d = cityOpening(pm, hs, arched);
       float present = step(isOld ? 0.42 : 0.05, isOld ? k2 : k0) * row1;
       float opening = (1.0 - smoothstep(-aam, aam, d)) * present;
@@ -313,9 +314,9 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
 
       // Leaves (historic, some modern) or roller shutters (most newer flats).
       float sh = cityHash(vec3(seed, 8.0, 1.0));
-      bool leafy = isHist || (!isOld && !isDown && sh > 0.72);
+      bool leafy = isHist || (isDown ? sh > 0.45 : !isOld && sh > 0.72);
       bool roller = !leafy && !isOld;
-      vec3 leafCol = sh > 0.93 ? vec3(0.07, 0.17, 0.12) : sh > 0.86 ? vec3(0.09, 0.19, 0.26) : sh > 0.5 ? vec3(0.1, 0.2, 0.19) : vec3(0.19, 0.115, 0.065);
+      vec3 leafCol = sh > 0.93 ? vec3(0.07, 0.17, 0.12) : sh > 0.86 ? vec3(0.09, 0.19, 0.26) : sh > 0.5 ? vec3(0.055, 0.125, 0.105) : vec3(0.19, 0.115, 0.065);
       float closed = leafy ? step(k1, mix(0.22, 0.6, uNight)) : 0.0;
       float drop = roller ? (k1 < 0.16 ? 1.0 : k1 < 0.52 ? 0.2 + 0.55 * k2 : 0.0) : 0.0;
       if (roller && uNight > 0.5) drop = max(drop, step(k1, 0.5));

@@ -55,7 +55,7 @@ import * as THREE from 'three';
 
 export function createLandmarkMaterial(uniforms, show = createShowUniforms()) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
-  mat.customProgramCacheKey = () => 'landmark-stone-v5';
+  mat.customProgramCacheKey = () => 'landmark-stone-v6';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.uniforms.uLmTime = show.uLmTime;
@@ -188,6 +188,14 @@ vec3 lmT = vec3(1.0, 0.0, 0.0);
     lmRough = 0.3;
     lmMetal = 0.85;
     lmStone = 0.6;
+  } else if (style > 10.5) {
+    // Leaded glass, dim room behind, a few panes catching the sky.
+    vec2 g = fc / vec2(0.3, 0.38), f = abs(fract(g) - 0.5);
+    float lead = 1.0 - smoothstep(0.0, 1.0, (0.5 - max(f.x, f.y)) / (0.07 + max(aa.x, aa.y) * 2.0));
+    diffuseColor.rgb = mix(vec3(0.02, 0.024, 0.028) * (0.7 + 0.9 * lmHash(floor(g))), vec3(0.07, 0.06, 0.05), lead * (1.0 - smoothstep(0.1, 0.4, aa.x)));
+    lmRough = mix(0.12, 0.7, lead);
+    lmBump = (vec2(lmHash(floor(g)), lmHash(floor(g) + 7.0)) - 0.5) * 0.06;
+    if (vertical) lmT = vec3(-n.z, 0.0, n.x);
   } else {
     // Marble: panels ~1.3 m wide in thin dark frames, soft grey veins.
     vec2 g = vec2(fc.x / 1.3, fc.y / 2.2);

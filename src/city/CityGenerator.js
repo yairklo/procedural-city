@@ -1619,7 +1619,7 @@ float surfRough = 0.0;
   float dirt = cityFbm(p * 0.25);
   float grit = cityNoise(p*38.0);
   float wear = cityFbm(p*3.3);
-  vec3 slab = base * vec3(1.14,1.02,.89) * mix(.82,1.14,tone) * mix(.78,1.06,dirt);
+  vec3 slab = base * vec3(1.14,1.02,.89) * mix(.8,1.14,tone) * mix(vec3(1.0), vec3(1.02, 0.92, 0.82), step(0.7, fract(tone * 7.3))) * mix(.78,1.06,dirt);
   slab *= mix(.72+.36*wear+.18*grit,1.,fade);
   diffuseColor.rgb = mix(mix(slab, base * 0.5, joint), base * mix(0.93, 1.0, dirt), fade);
   // Pedestrian streets and squares are the busiest ground: polished slab tops in broad worn
@@ -1978,7 +1978,7 @@ export function unpackChunkParts(parts) {
  */
 export function createGroundMaterial(uniforms, { mask, maskRect }) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  mat.customProgramCacheKey = () => 'world-ground-v5';
+  mat.customProgramCacheKey = () => 'world-ground-v6';
   const paving = new THREE.Color(COLORS.ground);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
@@ -2023,8 +2023,10 @@ vec2 groundBump = vec2(0.0);
   vec2 dmin = min(f, 1.0 - f);
   float joint = max(1.0 - smoothstep(0.012, 0.012 + aa.x, dmin.x), 1.0 - smoothstep(0.018, 0.018 + aa.y, dmin.y));
   float dirt = cityFbm(p * 0.25);
-  vec3 slab = uPaving * mix(0.95, 1.04, cityHash(vec3(floor(cell), 4.0))) * mix(0.9, 1.02, dirt);
-  vec3 pave = mix(mix(slab, uPaving * 0.82, joint), uPaving * mix(0.93, 1.0, dirt), fade);
+  float tone = cityHash(vec3(floor(cell), 4.0));
+  vec3 slab = uPaving * mix(0.8, 1.1, tone) * mix(vec3(1.0), vec3(1.03, 0.93, 0.82), step(0.72, fract(tone * 7.3))) * mix(0.84, 1.03, dirt);
+  slab *= mix(1.0, 0.8 + 0.2 * cityFbm(p * 3.1) + 0.12 * cityNoise(p * 34.0), 1.0 - fade);
+  vec3 pave = mix(mix(slab, uPaving * 0.6, joint), uPaving * 0.95 * mix(0.93, 1.0, dirt), fade);
 
   // Worn, polished slabs where many people walk: smoother (they catch the low sun), a touch
   // darker and warmer, the joints stay rough. Each slab sits at its own slight tilt, so the
