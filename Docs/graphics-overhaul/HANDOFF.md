@@ -1,0 +1,54 @@
+# Handoff
+
+State: 2026-12-23. Integration branch: `graphics/cinematic-overhaul`. Read STATUS.md and ART_DIRECTION.md first.
+
+## Rules (from the owner)
+
+- Do not merge to `main`, do not change `city-polish`, publish nothing, spend nothing without the owner's approval.
+- The clone `../procedural-city` holds the owner's uncommitted changes: do not touch it.
+- Keep map, movement, flight, collisions, day/night, controls, people, traffic, landmarks and streaming working.
+- Work in your own clone or worktree, never in a folder where another agent is working, and use another port than 5198 and 5199.
+- One branch per task, cut from `graphics/cinematic-overhaul`. `npm test` must pass before a commit.
+- Do not raise a test's limit to make it pass (the Old City mesh is close to its 900,000-triangle budget).
+- Judge by looking at captures, not by reading code. Report what was not checked.
+
+## Tools
+
+    npx vite build && npx vite preview --port 5199 --host 127.0.0.1
+    node tools/capture/capture.mjs --out <new folder> --query quality=high --only 01,09
+    node tools/capture/tris.mjs --only 09
+    node tools/capture/bench.mjs --url http://127.0.0.1:5199 --out <file.json> --query quality=high
+    node tools/capture/record.mjs --scene flight|street|rabbi --out <file.mp4> --query quality=high
+
+The recorder runs on a virtual clock and waits for streaming: its videos show image quality, not speed or pop-in.
+`flight` was tried at a low frame rate; `street` and `rabbi` have never been run.
+
+## Tasks that suit another coding agent
+
+1. **Performance.** With nothing else running: bench each quality level, record hardware, compare with
+   `bench-before.json`, write PERFORMANCE.md. Then reduce cost (draw calls, shadows, LOD distances in
+   `src/city/instanceLod.js`, levels in `src/render/quality.js`). Done: measured table and no visible loss in shots 01, 09, 12.
+2. **Before / after pairs.** Shots 06 and 19 were moved or added after the baseline. Rebuild the original from commit
+   `bf6e446` in a separate folder, retake those two, then capture all 19 shots of the new version. Done: 12 or more labelled pairs.
+3. **Regression check by playing.** Walk, run, jump, glide, collide, day/night (N), quality (O), landmarks, traffic. Done: list of
+   bugs with steps, and a fix with a test for each.
+4. **Videos.** Run the three recorder scenes, fix camera paths that cross walls. Done: three mp4 files, watched to the end.
+5. **Street names.** Hebrew / Arabic / English name plates on building corners, from the road names in the map data.
+6. **Distant horizon.** A jagged edge shows on the right of shot 11 (`src/render/surroundings.js`).
+7. **Licences.** The origin of `character.glb` and `pedestrians_pilot.glb` is unknown: ask the owner, update ASSET_LICENSES.md.
+
+## Better kept with the art lead
+
+Merging and judging the four art branches, the Rabbi, the Blender experiment and its A-D comparison, light and colour
+grading, the stone shader, and the independent visual review.
+
+## Art branches, not merged
+
+| Branch | Content | Known at handoff |
+| --- | --- | --- |
+| `graphics/vegetation` | trees, plants, props | conflicts with the lead branch in `src/city/StreetProps.js` (lamp glow: keep 1.9) |
+| `graphics/character` | the Rabbi, gait, tallit cloth | work in progress |
+| `graphics/crowd` | residents, vehicles | work in progress |
+| `graphics/blender-experiment` | versions B and C, baked limestone textures | version C near done, comparison not written |
+
+Their worktrees are under `.claude/worktrees/` and may hold uncommitted work: never delete them without checking.

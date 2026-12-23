@@ -99,8 +99,9 @@ export const DEFAULT_CITY_OPTIONS = Object.freeze({
 });
 
 // Jerusalem limestone, from pale "meleke" to warmer sand tones.
-const STONE = [0xe4d8c8, 0xd6c5b2, 0xdfd1bf, 0xe8dccb, 0xd9c9b4, 0xcfbca3];
-const TILES = [0xa9623f, 0xb06a45, 0x9d5a3c, 0xa8704f];
+// Quarries and ages: fresh cream, golden, rosy (mizzi ahmar), grey-weathered, near white.
+const STONE = [0xe6dac8, 0xefe6d8, 0xdcc6a2, 0xd3b58c, 0xdcbfa8, 0xcdbfae, 0xc3b9a9, 0xe8dccb, 0xe0cfb2, 0xf0e9de];
+const TILES = [0xa9623f, 0xb06a45, 0x8f5540, 0xa8785a, 0x9a4f36];
 const COLORS = {
   ground: 0xb8aa92, // stone-slab sidewalks between buildings
   outerGround: 0x8d8471,
@@ -322,7 +323,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     if (h.source === 'height' && ground.drop > 3 && !canopy) h.top = Math.max(h.base + 2 * o.floorHeight + o.parapet, h.top - ground.drop);
     const bottomY = canopy ? ground.max + h.base : ground.min - o.foundationDepth;
     const topY = canopy ? ground.max + h.top : ground.max + h.top;
-    const stone = mixHex(styleRng.pick(STONE), styleRng.pick(STONE), styleRng.next());
+    const stone = mixHex(styleRng.pick(STONE), styleRng.pick(STONE), styleRng.next() * 0.45);
     const cls = buildingClass(tags);
     // Low-rise areas may have no shops (the Temple Mount) or shops everywhere (`shops: 'all'`,
     // a market street); tiny booths never get a shopfront.
