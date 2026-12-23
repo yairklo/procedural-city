@@ -15,7 +15,6 @@ import { GlideEffects } from './player/GlideEffects.js';
 import { FreeCamera } from './player/FreeCamera.js';
 import { RoadNetwork } from './city/RoadNetwork.js';
 import { PedestrianSystem } from './city/PedestrianSystem.js';
-import { RiggedPedestrians } from './city/RiggedPedestrians.js';
 import { buildLandmarks } from './city/landmarks/LandmarkLayer.js';
 import { buildHinnom } from './city/landmarks/hinnom.js';
 import { buildSites } from './city/landmarks/sites.js';
@@ -327,22 +326,11 @@ async function loadWorld() {
   residents.cells=world.cells;
   pedestrians.residents=residents;
   lighting.setupMaterial(residents.material);
-  for(const mesh of residents.parts) lighting.nearShadowsOnly(mesh,1);
+  for(const mesh of residents.parts) lighting.nearShadowsOnly(mesh,mesh.userData.shadowCascades);
   scene.add(residents.group);
   lighting.setupMaterial(pedestrians.mesh.material);
   lighting.nearShadowsOnly(pedestrians.mesh);
   scene.add(pedestrians.mesh, traffic.group);
-  // Up close, some pedestrians (Haredi men) are drawn as a rigged, animated model. Loaded in
-  // the background; until then (or if it fails) everyone stays an instanced mannequin.
-  const peds = pedestrians;
-  RiggedPedestrians.load(`${import.meta.env.BASE_URL}models/pedestrians_pilot.glb`)
-    .then((rigged) => {
-      if (pedestrians !== peds) return rigged.dispose();
-      for (const m of rigged.materials()) lighting.setupMaterial(m);
-      scene.add(rigged.group);
-      peds.attachRigged(rigged);
-    })
-    .catch((err) => console.warn(`[pedestrians] rigged models unavailable: ${err.message}`));
   respawn();
 
   // Handy for debugging from the devtools console.
@@ -410,6 +398,7 @@ function playerThreat(s) {
 function updateStreetLife(dt, snap) {
   updateRoadNetwork(dt);
   const center = camera.position;
+  pedestrians.avoid = freeCam.enabled ? null : snap?.position ?? null; // people walk around the player
   pedestrians.update(dt, center, snap && !freeCam.enabled ? playerThreat(snap) : null);
   traffic.update(dt, center, snap?.position ?? null);
   pedestrians.render(camera, timer.elapsedTime);

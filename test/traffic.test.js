@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import { CityCollisionWorld } from '../src/city/CityCollision.js';
 import { RoadNetwork } from '../src/city/RoadNetwork.js';
-import { TrafficSystem, jaffaPath, carGeometry, vanGeometry, tramMidGeometry, tramCabGeometry, VEHICLE_ATTRIBUTES } from '../src/city/TrafficSystem.js';
+import { TrafficSystem, jaffaPath } from '../src/city/TrafficSystem.js';
+import { hatchGeometry, sedanGeometry, vanGeometry, busGeometry, farCarGeometry, tramMidGeometry, tramCabGeometry, VEHICLE_ATTRIBUTES } from '../src/city/VehicleKit.js';
 
 const uniforms = { uNight: { value: 0 } };
 
@@ -138,11 +139,14 @@ test('light rail: the tram stops for the player on the track', () => {
 test('vehicle geometry: packed attributes, sane envelopes, light flags, one instanced mesh per type', () => {
   // [geometry, max half width, min / max z, max height, max triangles]
   const cases = [
-    ['car', carGeometry(), 1.05, 4.5, 1.6, 2400],
-    ['van', vanGeometry(), 1.2, 5.7, 2.1, 2400],
-    ['tram mid', tramMidGeometry(), 1.4, 7.2, 3.0, 600],
-    ['tram head', tramCabGeometry(false), 1.4, 7.2, 3.0, 800],
-    ['tram tail', tramCabGeometry(true), 1.4, 7.2, 3.0, 800],
+    ['hatch', hatchGeometry(), 1.05, 4.2, 1.6, 3600],
+    ['sedan', sedanGeometry(), 1.05, 4.7, 1.6, 3600],
+    ['van', vanGeometry(), 1.2, 5.7, 2.1, 3600],
+    ['bus', busGeometry(), 1.45, 11.4, 3.1, 3200],
+    ['far car', farCarGeometry(), 1.05, 4.5, 1.6, 260],
+    ['tram mid', tramMidGeometry(), 1.4, 7.2, 3.0, 800],
+    ['tram head', tramCabGeometry(false), 1.4, 7.2, 3.0, 900],
+    ['tram tail', tramCabGeometry(true), 1.4, 7.2, 3.0, 900],
   ];
   for (const [name, g, hw, len, h, tris] of cases) {
     assert.deepEqual(Object.keys(g.attributes).sort(), [...VEHICLE_ATTRIBUTES].sort(), `${name}: packed layout, no uv / aLight`);
@@ -153,15 +157,15 @@ test('vehicle geometry: packed attributes, sane envelopes, light flags, one inst
     assert.ok(b.max.x <= hw && b.min.x >= -hw, `${name}: width ${b.min.x.toFixed(2)}..${b.max.x.toFixed(2)}`);
     assert.ok(b.max.z - b.min.z <= len && b.max.z - b.min.z > len - 1.6, `${name}: length ${(b.max.z - b.min.z).toFixed(2)}`);
     assert.ok(b.min.y >= -0.01 && b.max.y <= h, `${name}: height ${b.max.y.toFixed(2)}`);
-    assert.ok(g.getAttribute('position').count / 3 <= tris, `${name}: ${g.getAttribute('position').count / 3} triangles`);
+    assert.ok(g.index.count / 3 <= tris, `${name}: ${g.index.count / 3} triangles`);
     for (const a of ['position', 'normal', 'color']) assert.ok(g.getAttribute(a).array.every(Number.isFinite), `${name}: finite ${a}`);
     const parts = new Set(), lights = new Set();
     for (let i = 0; i < mat.count; i++) { parts.add(mat.getX(i)); lights.add(mat.getY(i)); }
-    assert.ok(parts.has(0) && parts.has(2), `${name}: paint and glass parts`);
+    assert.ok(parts.has(name === 'bus' ? 6 : 0) && parts.has(2), `${name}: paint and glass parts`);
     assert.ok(lights.size > 1, `${name}: has lamps or lit windows`);
   }
   // Wheels are two layers (tyre + recessed alloy), plates are yellow.
-  const parts = new Set(); const m = carGeometry().getAttribute('aMat');
+  const parts = new Set(); const m = sedanGeometry().getAttribute('aMat');
   for (let i = 0; i < m.count; i++) parts.add(m.getX(i));
   for (const p of [1, 4, 6]) assert.ok(parts.has(p), `car has part ${p} (tyre / alloy / plate)`);
   // The trailing cab shows red lamps where the leading one shows white.
@@ -170,13 +174,15 @@ test('vehicle geometry: packed attributes, sane envelopes, light flags, one inst
   assert.deepEqual(lamps(tramCabGeometry(true)), [2]);
 });
 
-test('traffic: cars, vans and the tram still cost at most 8 draw calls', () => {
+test('traffic: five vehicle types and the tram cost at most 11 draw calls, and none for what is not in sight', () => {
   const { network } = town();
   const sys = new TrafficSystem({ collision: new CityCollisionWorld(), uniforms, options: { seed: 't4', maxVehicles: 10 } });
   sys.setNetwork(network);
   sys._buildMeshes();
   const meshes = [];
   sys.group.traverse((o) => o.isMesh && meshes.push(o));
-  assert.ok(new Set(meshes).size <= 8, `${new Set(meshes).size} meshes`);
+  assert.ok(new Set(meshes).size <= 11, `${new Set(meshes).size} meshes`);
+  sys.render({ position: { x: 1e4, y: 0, z: 0 } });
+  assert.ok(!sys.meshes.hatch.visible && !sys.cones.visible, 'empty batches are skipped');
   assert.equal(sys.rail.trams.length, 3, 'head cab, tail cab, passenger modules');
 });

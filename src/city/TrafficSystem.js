@@ -3,7 +3,8 @@ import { tramLine } from './Boulevard.js';
 //
 // Vehicles (cars, delivery vans) drive on the right-hand lane of the loaded asphalt roads,
 // respect one-way streets, keep their distance from the vehicle ahead, slow down at junctions
-// and stop for the player. Instanced: one draw call per vehicle type, plus one for all
+// and stop for the player. Instanced: one draw call per vehicle type (cars further than
+// `detail` metres share one light stand-in), plus one for all
 // headlight cones and one for their pools of light on the road (night only).
 //
 // The light rail (Rakevet Kala) runs on Jaffa Road: its path is chained from the loaded road
@@ -14,12 +15,16 @@ import { tramLine } from './Boulevard.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng } from './random.js';
+import { busGeometry, farCarGeometry, hatchGeometry, sedanGeometry, tramCabGeometry, tramMidGeometry, vanGeometry } from './VehicleKit.js';
 
 export const DEFAULT_TRAFFIC_OPTIONS = Object.freeze({
   maxVehicles: 40,
   radius: 260, // vehicles exist within this distance of the camera
   density: 1 / 70, // vehicles per meter of drivable lane nearby
-  vanShare: 0.25,
+  vanShare: 0.2,
+  taxiShare: 0.14, // of the cars: white sedans with a roof sign
+  busShare: 0.16, // on the larger streets
+  detail: 55, // m: full models up to here
   spacing: 7, // m bumper to bumper when stopped
   headway: 1.4, // s
   accel: 2.2,
@@ -36,7 +41,14 @@ const speedLimit = (road) => SPEED[road.highway] ?? (LINK.test(road.highway) ? 9
 /** Can this edge be driven in this direction (one-way streets)? */
 const allowed = (edge, forward) => !edge.road.oneway || (edge.road.oneway > 0) === forward;
 
-const CAR_COLORS = [0xf2f2f0, 0xe8e8e6, 0x1c1c1e, 0x8a8d91, 0xb9bcc0, 0x7a1f1f, 0x2b3f63, 0xc9b27a, 0x3e4a3d, 0xdedad0];
+// What is parked and driven here: mostly white and silver, sun-faded, a few quiet colours.
+const CAR_COLORS = [0xe4e2dc, 0xdcdad3, 0xe8e6e0, 0xb4b7b9, 0x9b9fa2, 0x6f7478, 0x2b2d30, 0x47566a, 0x7c3a34, 0xa99a7e, 0x59655a, 0x8aa0ad];
+const VAN_COLORS = [0xe4e2dc, 0xdedbd2, 0x5b6b80, 0xb9bcbd];
+const BUS_ROADS = /^(trunk|primary|secondary|tertiary|busway)/;
+/** Length in metres and wheel radius by type. */
+export const VEHICLE_SIZE = Object.freeze({ hatch: 3.95, sedan: 4.5, van: 5.3, bus: 11.1 });
+/** Added to the instance colour of taxis; the shader reads it as "show the sign" and removes it. */
+const TAXI = 2;
 const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -54,6 +66,7 @@ export class TrafficSystem {
     this.collision = collision;
     this.uniforms = uniforms;
     this.rng = createRng(this.o.seed);
+    this.lookRng = createRng(`${this.o.seed}/look`); // looks never change how anyone drives
     this.network = null;
     this.driveEdges = [];
     this.vehicles = [];
@@ -127,12 +140,17 @@ export class TrafficSystem {
     if (this.vehicles.some((v) => v.edge === edge && v.forward === forward && Math.abs(v.s - s) < 15)) return;
     const van = rng.chance(this.o.vanShare);
     const limit = speedLimit(edge.road);
+    const look = this.lookRng;
+    const bus = look.chance(this.o.busShare) && BUS_ROADS.test(edge.road.highway) && !this.vehicles.some((v) => v.type === 'bus' && Math.hypot(v.x - center.x, v.z - center.z) < 90);
+    const taxi = !van && !bus && look.chance(this.o.taxiShare);
+    const type = bus ? 'bus' : van ? 'van' : taxi || look.chance(0.42) ? 'sedan' : 'hatch';
     const v = {
-      type: van ? 'van' : 'car', edge, forward, s,
+      type, edge, forward, s, taxi,
       speed: limit * 0.7, cruise: limit * rng.range(0.85, 1.05),
-      color: van ? rng.pick([0xf2f2f0, 0xe8e2d0, 0x2b3f63, 0xc0c3c6]) : rng.pick(CAR_COLORS),
-      length: van ? 5.4 : 4.3, x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
+      color: van ? rng.pick(VAN_COLORS) : rng.pick(CAR_COLORS),
+      length: VEHICLE_SIZE[type], x: 0, y: 0, z: 0, yaw: 0, pitch: 0,
     };
+    if (taxi) v.color = 0xe6e4de;
     this._place(v, 0);
     this.vehicles.push(v);
   }
@@ -221,8 +239,11 @@ export class TrafficSystem {
     const max = this.o.maxVehicles;
     const mat = vehicleMaterial(this.uniforms);
     this.meshes = {
-      car: new THREE.InstancedMesh(carGeometry(), mat, max),
+      hatch: new THREE.InstancedMesh(hatchGeometry(), mat, max),
+      sedan: new THREE.InstancedMesh(sedanGeometry(), mat, max),
       van: new THREE.InstancedMesh(vanGeometry(), mat, max),
+      bus: new THREE.InstancedMesh(busGeometry(), mat, max),
+      far: new THREE.InstancedMesh(farCarGeometry(), mat, max),
     };
     for (const [name, m] of Object.entries(this.meshes)) {
       m.name = `Vehicles(${name})`;
@@ -258,17 +279,23 @@ export class TrafficSystem {
   render(camera) {
     if (!this._built) this._buildMeshes();
     const t = this._tmp;
-    const n = { car: 0, van: 0 };
+    const n = { hatch: 0, sedan: 0, van: 0, bus: 0, far: 0 };
+    const near2 = this.o.detail ** 2, cam = camera?.position;
     let cones = 0;
     const night = this.uniforms.uNight.value;
     for (const v of this.vehicles) {
-      const mesh = this.meshes[v.type];
+      const far = v.type !== 'bus' && cam && (v.x - cam.x) ** 2 + (v.y - cam.y) ** 2 + (v.z - cam.z) ** 2 > near2 * (v.far ? 0.85 : 1);
+      v.far = far;
+      const type = far ? 'far' : v.type, mesh = this.meshes[type];
       t.q.setFromEuler(t.e.set(v.pitch, v.yaw, 0));
-      t.m.compose(t.v.set(v.x, v.y, v.z), t.q, t.s.set(1, 1, 1));
-      mesh.setMatrixAt(n[v.type], t.m);
-      mesh.setColorAt(n[v.type], t.c.setHex(v.color));
-      n[v.type]++;
+      t.m.compose(t.v.set(v.x, v.y, v.z), t.q, far ? t.s.set(1, v.type === 'van' ? 1.38 : 1, v.length / 4.2) : t.s.set(1, 1, 1));
+      mesh.setMatrixAt(n[type], t.m);
+      t.c.setHex(v.color);
+      if (v.taxi) t.c.addScalar(TAXI);
+      mesh.setColorAt(n[type], t.c);
+      n[type]++;
       if (night > 0.02 && this.pools.material) {
+        t.m.compose(t.v.set(v.x - Math.sin(v.yaw) * (v.length / 2 - 2.15), v.y, v.z - Math.cos(v.yaw) * (v.length / 2 - 2.15)), t.q, t.s.set(1, 1, 1));
         this.cones.setMatrixAt(cones, t.m);
         // Light pool on the road ahead, stretched along the travel direction.
         const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
@@ -280,10 +307,12 @@ export class TrafficSystem {
     }
     for (const [type, mesh] of Object.entries(this.meshes)) {
       mesh.count = n[type];
+      mesh.visible = n[type] > 0;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor.needsUpdate = true;
     }
     this.cones.count = cones;
+    this.cones.visible = this.pools.visible = cones > 0;
     this.cones.instanceMatrix.needsUpdate = true;
     this.pools.count = cones;
     this.pools.instanceMatrix.needsUpdate = true;
@@ -542,249 +571,6 @@ class LightRail {
 // Geometry and materials
 // -------------------------------------------------------------------------------------------------
 
-/**
- * Vehicle vertex layout (non-indexed, no UVs), 40 bytes per vertex:
- *   position, normal, color (vertex albedo, x instance colour on body panels only) and
- *   aMat: Uint8 x4 = (part, light, roughness * 255, metalness * 255).
- * part: 0 body paint (takes the instance colour), 1 tyre, 2 glass, 3 lens / lit glass, 4 alloy, 5 trim, 6 plate.
- * light: 0 none, 1 headlight, 2 tail light, 3 lit window.
- */
-const KIND = {
-  body: [0, 0.28, 0.6],
-  tyre: [1, 0.9, 0],
-  glass: [2, 0.06, 0.9],
-  lens: [3, 0.12, 0.3],
-  alloy: [4, 0.25, 0.9],
-  trim: [5, 0.7, 0.1],
-  plate: [6, 0.5, 0.1],
-};
-
-export const VEHICLE_ATTRIBUTES = ['position', 'normal', 'color', 'aMat'];
-
-function tint(geo, hex, kind = 'body', light = 0) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  g.deleteAttribute('uv');
-  const c = new THREE.Color(hex);
-  const [part, rough, metal] = KIND[kind];
-  const n = g.getAttribute('position').count;
-  const col = new Float32Array(n * 3), mat = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-    mat[i * 4] = part; mat[i * 4 + 1] = light; mat[i * 4 + 2] = Math.round(rough * 255); mat[i * 4 + 3] = Math.round(metal * 255);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('aMat', new THREE.BufferAttribute(mat, 4));
-  return g;
-}
-
-const BODY = 0xffffff, GLASS = 0x141a20, TYRE = 0x151515, DARK = 0x18191b, ALLOY = 0xc9ced4, PLATE = 0xf2c20c;
-const TAN15 = Math.tan(Math.PI / 12);
-
-const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-
-/**
- * A side profile [[z, y], ...] (z negative = front) extruded across `width` centred on x, with a
- * chamfer of `bevel` on every edge. The outline grows by `bevel`, so inset it by that much.
- */
-function side(pts, width, x = 0, bevel = 0.03) {
-  const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y)));
-  const depth = width - 2 * bevel;
-  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 1 })
-    .translate(0, 0, -depth / 2).rotateY(Math.PI / 2).translate(x, 0, 0);
-}
-
-/** A front-view profile [[x, y], ...] extruded along z from z0 to z1. */
-function prism(pts, z0, z1) {
-  return new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: z1 - z0, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, z0);
-}
-
-/** A slim bar from a to b in the side view ([z, y] points), `t` thick, `w` wide, centred on x. */
-function strip([az, ay], [bz, by], t, w, x) {
-  const dz = bz - az, dy = by - ay, l = Math.hypot(dz, dy) || 1;
-  const nz = (-dy / l) * t / 2, ny = (dz / l) * t / 2;
-  return side([[az - nz, ay - ny], [bz - nz, by - ny], [bz + nz, by + ny], [az + nz, ay + ny]], w, x, 0);
-}
-
-/** Wheel bottom edge of a body profile: an arch of radius r over an axle at (zc, cy), from left to right. */
-function arch(zc, cy, r, steps = 8) {
-  const out = [];
-  for (let i = 0; i <= steps; i++) {
-    const a = Math.PI - (i / steps) * Math.PI;
-    out.push([zc + r * Math.cos(a), cy + r * Math.sin(a)]);
-  }
-  return out;
-}
-
-/**
- * Two-layer wheel: a rounded rubber tyre (lathe) and, recessed into it, a dark barrel with five alloy
- * spokes and a hub cap, so the wheel has depth from a metre away. s = +1 / -1 for the right / left side.
- */
-function wheel(s, cx, z, r = 0.32, w = 0.22) {
-  const cy = r;
-  const tyre = new THREE.LatheGeometry([[r - 0.12, -w / 2], [r - 0.03, -w / 2], [r, -w / 2 + 0.03], [r, w / 2 - 0.03], [r - 0.03, w / 2], [r - 0.12, w / 2]].map(([a, b]) => new THREE.Vector2(a, b)), 14)
-    .rotateZ(Math.PI / 2).translate(s * cx, cy, z);
-  const face = s * (cx + w / 2);
-  const barrel = new THREE.CylinderGeometry(r - 0.1, r - 0.1, 0.03, 12).rotateZ(Math.PI / 2).translate(face - s * 0.05, cy, z);
-  const out = [tint(tyre, TYRE, 'tyre'), tint(barrel, 0x26282b, 'trim')];
-  for (let k = 0; k < 5; k++) out.push(tint(new THREE.BoxGeometry(0.025, r - 0.13, 0.04).translate(0, (r - 0.13) / 2, 0).rotateX((k / 5) * Math.PI * 2).translate(face - s * 0.045, cy, z), ALLOY, 'alloy'));
-  out.push(tint(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10).rotateZ(Math.PI / 2).translate(face - s * 0.03, cy, z), ALLOY, 'alloy'));
-  return out;
-}
-
-const wheelSet = (cx, zs, r, w) => zs.flatMap((z) => [1, -1].flatMap((s) => wheel(s, cx, z, r, w)));
-
-/** Faceted (hexagonal, tapering forwards) lens, w x h across and d deep, swept back by `sweep`. */
-function lens(x, y, z, w, h, d, sweep = 0) {
-  return new THREE.CylinderGeometry(0.42, 0.5, 1, 6).rotateX(-Math.PI / 2).scale(w, h, d).rotateY(sweep).translate(x, y, z);
-}
-
-/** Rectangular bezel standing proud of a panel, so what it frames reads as recessed. */
-function bezel(w, h, x, y, z, t = 0.03, d = 0.05, hex = 0x8d9297) {
-  return [
-    tint(box(w + 2 * t, t, d, x, y + h / 2 + t / 2, z), hex, 'alloy'), tint(box(w + 2 * t, t, d, x, y - h / 2 - t / 2, z), hex, 'alloy'),
-    tint(box(t, h, d, x - w / 2 - t / 2, y, z), hex, 'alloy'), tint(box(t, h, d, x + w / 2 + t / 2, y, z), hex, 'alloy'),
-  ];
-}
-
-/** Yellow Israeli plate with a dark digit band; `out` = -1 on a front (-z) face, +1 on a rear one. */
-function plate(y, z, out) {
-  return [
-    tint(box(0.52, 0.12, 0.02, 0, y, z), PLATE, 'plate'),
-    tint(box(0.44, 0.06, 0.006, 0, y, z + out * 0.012), 0x141414, 'plate'),
-  ];
-}
-
-/** Hatchback / sedan, 4.3 m, facing -Z. White body parts take the instance colour. */
-export function carGeometry() {
-  const P = [
-    [-2.1, 0.32], ...arch(-1.38, 0.32, 0.42), ...arch(1.38, 0.32, 0.42), [2.1, 0.32],
-    [2.1, 0.78], [2.05, 0.92], [1.55, 0.95], [-0.85, 0.9], [-1.98, 0.76], [-2.1, 0.62],
-  ];
-  const parts = [
-    tint(side(P, 1.76), BODY),
-    // dark wheel-arch liners fill the notch through the body between the tyres
-    ...[-1.38, 1.38].map((z) => tint(box(1.3, 0.46, 0.8, 0, 0.55, z), 0x0e0f10, 'trim')),
-    tint(box(1.5, 0.12, 3.6, 0, 0.26, 0), 0x0e0f10, 'trim'),
-    // greenhouse: dark glass volume, body-colour roof slab, black A / B / C pillars
-    tint(side([[-0.92, 0.88], [-0.32, 1.42], [0.92, 1.44], [1.5, 0.93]], 1.46, 0, 0), GLASS, 'glass'),
-    tint(side([[-0.36, 1.41], [0.93, 1.43], [0.93, 1.48], [-0.33, 1.47]], 1.48, 0, 0.015), BODY),
-    tint(strip([-0.92, 0.9], [-0.32, 1.45], 0.07, 0.06, 0.75), DARK, 'trim'), tint(strip([-0.92, 0.9], [-0.32, 1.45], 0.07, 0.06, -0.75), DARK, 'trim'),
-    tint(strip([0.12, 0.93], [0.15, 1.43], 0.08, 0.06, 0.75), DARK, 'trim'), tint(strip([0.12, 0.93], [0.15, 1.43], 0.08, 0.06, -0.75), DARK, 'trim'),
-    tint(strip([0.95, 1.45], [1.52, 0.93], 0.16, 0.06, 0.75), DARK, 'trim'), tint(strip([0.95, 1.45], [1.52, 0.93], 0.16, 0.06, -0.75), DARK, 'trim'),
-    // wing mirrors
-    ...[1, -1].flatMap((s) => [tint(box(0.1, 0.07, 0.17, s * 0.93, 1.0, -0.7), BODY), tint(box(0.1, 0.03, 0.05, s * 0.86, 0.96, -0.66), DARK, 'trim')]),
-    // front: recessed grille and air intake, plate, splitter
-    tint(box(0.9, 0.14, 0.03, 0, 0.55, -2.125), 0x101112, 'trim'),
-    tint(box(0.84, 0.012, 0.02, 0, 0.55, -2.145), 0x3a3c40, 'trim'),
-    ...bezel(0.9, 0.14, 0, 0.55, -2.135),
-    tint(box(1.2, 0.09, 0.03, 0, 0.36, -2.125), 0x101112, 'trim'),
-    tint(box(1.62, 0.04, 0.14, 0, 0.3, -2.07), DARK, 'trim'),
-    ...plate(0.44, -2.17, -1),
-    // faceted headlights in dark housings (light 1)
-    ...[1, -1].flatMap((s) => [tint(box(0.46, 0.17, 0.06, s * 0.62, 0.7, -2.03), DARK, 'trim'), tint(lens(s * 0.62, 0.7, -2.09, 0.38, 0.13, 0.08, s * 0.35), 0xffffff, 'lens', 1)]),
-    // rear: segmented tail lights (light 2), plate, lower valance
-    ...[1, -1].flatMap((s) => [
-      tint(box(0.46, 0.15, 0.03, s * 0.62, 0.72, 2.13), DARK, 'trim'),
-      ...[0.48, 0.62, 0.76].map((x, i) => tint(box(0.12, 0.11, 0.03, s * x, 0.72, 2.15 + i * 0.008), 0xaa1010, 'lens', 2)),
-    ]),
-    tint(box(1.5, 0.08, 0.06, 0, 0.36, 2.12), DARK, 'trim'),
-    ...plate(0.56, 2.17, 1),
-    ...wheelSet(0.77, [-1.38, 1.38], 0.32, 0.22),
-  ];
-  return mergeGeometries(parts, false);
-}
-
-/** Delivery van, 5.4 m, facing -Z. */
-export function vanGeometry() {
-  const P = [
-    [-2.7, 0.35], ...arch(-1.6, 0.35, 0.44), ...arch(1.6, 0.35, 0.44), [2.7, 0.35],
-    [2.7, 1.9], [2.62, 1.96], [-1.28, 1.9], [-1.72, 1.08], [-2.5, 0.98], [-2.7, 0.75],
-  ];
-  const parts = [
-    tint(side(P, 1.96), BODY),
-    ...[-1.6, 1.6].map((z) => tint(box(1.4, 0.5, 0.9, 0, 0.6, z), 0x0e0f10, 'trim')),
-    tint(box(1.6, 0.12, 4.6, 0, 0.3, 0), 0x0e0f10, 'trim'),
-    // raked windscreen slab, side windows, B pillar
-    tint(side([[-1.79, 1.1], [-1.35, 1.9], [-1.24, 1.9], [-1.68, 1.1]], 1.78, 0, 0), GLASS, 'glass'),
-    ...[1, -1].flatMap((s) => [tint(box(0.03, 0.55, 1.0, s * 0.985, 1.5, -0.85), GLASS, 'glass'), tint(box(0.05, 0.6, 0.07, s * 0.985, 1.5, -0.28), DARK, 'trim')]),
-    // mirrors
-    ...[1, -1].flatMap((s) => [tint(box(0.1, 0.24, 0.07, s * 1.1, 1.4, -1.4), DARK, 'trim'), tint(box(0.16, 0.04, 0.04, s * 1.03, 1.3, -1.36), DARK, 'trim')]),
-    // front: recessed grille, black bumper, plate
-    tint(box(1.1, 0.2, 0.03, 0, 0.66, -2.72), 0x101112, 'trim'),
-    ...bezel(1.1, 0.2, 0, 0.66, -2.735),
-    tint(box(1.96, 0.18, 0.1, 0, 0.42, -2.72), DARK, 'trim'),
-    ...plate(0.42, -2.79, -1),
-    ...[1, -1].flatMap((s) => [tint(box(0.5, 0.2, 0.06, s * 0.72, 0.92, -2.68), DARK, 'trim'), tint(lens(s * 0.72, 0.92, -2.74, 0.42, 0.15, 0.08, s * 0.3), 0xffffff, 'lens', 1)]),
-    // rear: split doors, tail lights, bumper, plate
-    tint(box(0.02, 1.3, 0.02, 0, 1.2, 2.72), 0x202224, 'trim'),
-    ...[1, -1].flatMap((s) => [tint(box(0.16, 0.42, 0.04, s * 0.86, 0.92, 2.73), 0xaa1010, 'lens', 2), tint(box(0.22, 0.48, 0.03, s * 0.86, 0.92, 2.72), DARK, 'trim')]),
-    tint(box(1.96, 0.16, 0.1, 0, 0.44, 2.72), DARK, 'trim'),
-    ...plate(0.62, 2.78, 1),
-    ...wheelSet(0.86, [-1.6, 1.6], 0.34, 0.24),
-  ];
-  return mergeGeometries(parts, false);
-}
-
-const TRAM_BODY = 0xc9cdd1, TRAM_GLASS = 0x1d252c, TRAM_GREY = 0x8f9599;
-const TRAM_PROFILE = [[-1.325, 0.42], [1.325, 0.42], [1.325, 2.42], [1.22, 2.7], [-1.22, 2.7], [-1.325, 2.42]];
-const TRAM_DOOR_Z = [-1.55, 1.55];
-
-/** Glass band + door leaves + frame bars on a module, at the given door / window stations. */
-function tramSides(windows, doors) {
-  const out = [];
-  for (const [z0, z1] of windows) out.push(tint(box(2.67, 0.9, z1 - z0, 0, 2.1, (z0 + z1) / 2), TRAM_GLASS, 'glass', 3));
-  for (const z of doors) {
-    out.push(tint(box(2.675, 2.0, 1.3, 0, 1.55, z), 0x232b31, 'glass', 3));
-    for (const dz of [-0.65, 0, 0.65]) out.push(tint(box(2.69, 2.02, dz ? 0.05 : 0.03, 0, 1.55, z + dz), TRAM_GREY, 'trim'));
-    out.push(tint(box(2.69, 0.05, 1.3, 0, 2.55, z), TRAM_GREY, 'trim'));
-  }
-  return out;
-}
-
-/** Everything a module has behind its cab: silver octagonal shell, red stripe, skirt, roof cowl, bellows. */
-function tramShell(z0, z1, bellowsAt) {
-  const out = [
-    tint(prism(TRAM_PROFILE, z0, z1), TRAM_BODY),
-    tint(box(2.67, 0.12, z1 - z0, 0, 1.4, (z0 + z1) / 2), 0xa0161c),
-    tint(box(2.3, 0.3, z1 - z0 - 0.6, 0, 0.36, (z0 + z1) / 2), 0x202224, 'trim'),
-    tint(box(1.8, 0.22, z1 - z0 - 1.2, 0, 2.8, (z0 + z1) / 2), 0x9ea3a8),
-  ];
-  for (const z of bellowsAt) out.push(tint(prism([[-1.2, 0.55], [1.2, 0.55], [1.2, 2.5], [-1.2, 2.5]], z > 0 ? z1 : z0 - 0.25, z > 0 ? z1 + 0.25 : z0), 0x141618, 'trim'));
-  return out;
-}
-
-/** Middle passenger module, 6.6 m: two double doors per side, glass ribbon between them, bellows both ends. */
-export function tramMidGeometry() {
-  return mergeGeometries([...tramShell(-3.3, 3.3, [-1, 1]), ...tramSides([[-0.9, 0.9], [2.2, 3.1], [-3.1, -2.2]], TRAM_DOOR_Z)], false);
-}
-
-/**
- * Cab module, 6.6 m, nose towards -Z: vertical bumper apron, then a body leaning back 15 degrees with
- * a wraparound panoramic windscreen, LED destination sign, faceted lamps. `tail` shows red lamps
- * instead of white (the trailing cab).
- */
-export function tramCabGeometry(tail = false) {
-  const zl = (y) => -3.3 + (y - 1.1) * TAN15; // the leaning nose face
-  const inset = 0.1; // side() grows the outline by its bevel
-  const nose = side([[-3.3 + inset / Math.cos(Math.PI / 12), 0.42 + inset], [-3.3 + inset / Math.cos(Math.PI / 12), 1.1], [zl(2.7 - inset) + inset / Math.cos(Math.PI / 12), 2.7 - inset], [-1.1, 2.7 - inset], [-1.1, 0.42 + inset]], 2.66, 0, inset);
-  const glass = (y0, y1, w) => side([[zl(y0) - 0.02, y0], [zl(y1) - 0.02, y1], [zl(y1) + 0.06, y1], [zl(y0) + 0.06, y0]], w, 0, 0);
-  const lamp = (s) => tint(lens(s * 0.85, 0.82, -3.33, 0.42, 0.17, 0.09, s * 0.25), tail ? 0xaa1010 : 0xffffff, 'lens', tail ? 2 : 1);
-  const parts = [
-    tint(nose, TRAM_BODY),
-    ...tramShell(-1.4, 3.3, [1]),
-    tint(box(2.67, 0.12, 2.3, 0, 1.4, -2.15), 0xa0161c),
-    tint(box(2.3, 0.3, 2.6, 0, 0.36, -2.0), 0x202224, 'trim'),
-    tint(box(2.0, 0.16, 0.14, 0, 0.55, -3.33), 0x202224, 'trim'), // crash buffer
-    tint(glass(1.3, 2.52, 2.56), TRAM_GLASS, 'glass'),
-    tint(new THREE.BoxGeometry(1.5, 0.16, 0.05).rotateX(Math.PI / 12).translate(0, 2.6, zl(2.6) - 0.03), 0x4a3408, 'lens', 3),
-    tint(box(2.67, 0.9, 3.2, 0, 2.1, -0.7), TRAM_GLASS, 'glass', 3),
-    ...tramSides([[2.2, 3.1]], [TRAM_DOOR_Z[1]]),
-    ...[1, -1].map(lamp),
-    ...[1, -1].map((s) => tint(box(0.5, 0.22, 0.05, s * 0.85, 0.82, -3.29), 0x202224, 'trim')),
-  ];
-  return mergeGeometries(parts, false);
-}
-
 // Rail profile: the head stands RAIL_HEIGHT above the asphalt (+0.06 m over the terrain) and
 // its base sinks just below it, so there is no gap at the road surface.
 const RAIL_GAUGE_HALF = 0.7175; // 1435 mm standard gauge
@@ -873,30 +659,53 @@ function headlightMaterial(uniforms) {
   });
 }
 
+/** Geometry builders by vehicle type. */
+export const VEHICLE_GEOMETRY = { hatch: hatchGeometry, sedan: sedanGeometry, van: vanGeometry, bus: busGeometry, far: farCarGeometry, tramCab: () => tramCabGeometry(false), tramTail: () => tramCabGeometry(true), tramMid: tramMidGeometry };
+
 /**
  * Vehicle paint: vertex colour x instance colour on body panels only (aMat.x = 0), roughness / metalness
- * from the vertex (aMat.zw), and head / tail lights and lit windows glow at night (aMat.y).
+ * from the vertex (aMat.zw); head / tail lights and lit windows glow at night (aMat.y). Road dust gathers
+ * low on the doors and on flat tops, more on some cars than on others.
  */
 export function vehicleMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45 });
-  mat.customProgramCacheKey = () => 'vehicle-v2';
+  mat.customProgramCacheKey = () => 'vehicle-v3';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec3 vMat;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec4 vShell;')
       .replace('#include <color_vertex>', `#include <color_vertex>
+  vShell = vec4(position, 0.4);
 #ifdef USE_INSTANCING_COLOR
-  if (aMat.x > 0.5) vColor.xyz = color.xyz; // only the paint takes the instance colour
+  {
+    vec3 paint = instanceColor.xyz;
+    if (paint.r > ${(TAXI - 0.5).toFixed(1)}) paint -= ${TAXI.toFixed(1)};
+    vShell.w = fract(dot(paint, vec3(7.13, 3.7, 11.9)));
+    vColor.xyz = aMat.x > 0.5 ? color.xyz : color.xyz * paint; // only the paint takes the instance colour
+  }
 #endif`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vMat = vec3(aMat.y, aMat.z, aMat.w) / vec3(1.0, 255.0, 255.0);');
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vMat = vec4(aMat.y, aMat.z / 255.0, aMat.w / 255.0, aMat.x);
+#ifdef USE_INSTANCING_COLOR
+  if (aMat.x > 6.5 && instanceColor.r < ${(TAXI - 0.5).toFixed(1)}) transformed = vec3(0.0, 0.6, 0.0); // no sign on private cars
+#endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vMat;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vMat.y;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec4 vMat;\nvarying vec4 vShell;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = vMat.y;
+  {
+    vec3 upward = normalize(cross(dFdx(vShell.xyz), dFdy(vShell.xyz)));
+    float patchy = 0.5 + 0.5 * sin(vShell.z * 3.1 + 2.0 * sin(vShell.x * 4.0)) * sin(vShell.y * 9.0 + vShell.z * 1.7);
+    float dust = (0.62 * smoothstep(0.85, 0.2, vShell.y) + 0.20 * smoothstep(0.75, 1.0, abs(upward.y))) * (0.55 + 0.45 * patchy) * (0.35 + 0.65 * vShell.w);
+    if (vMat.w > 2.5 && vMat.w < 3.5) dust = 0.0;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.36, 0.265), dust * (vMat.w > 1.5 && vMat.w < 2.5 ? 0.10 : vMat.w > 0.5 && vMat.w < 5.5 ? 0.16 : 0.5));
+    roughnessFactor = mix(roughnessFactor, 0.85, dust * 0.8);
+  }`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = vMat.z;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-if (vMat.x > 0.5 && vMat.x < 1.5) totalEmissiveRadiance += vec3(1.0, 0.95, 0.85) * (0.2 + 4.0 * uNight);
-else if (vMat.x > 1.5 && vMat.x < 2.5) totalEmissiveRadiance += vec3(1.0, 0.05, 0.03) * (0.3 + 2.5 * uNight);
-else if (vMat.x > 2.5) totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * 0.9 * uNight;`);
+if (vMat.x > 0.5 && vMat.x < 1.5) totalEmissiveRadiance += vec3(1.0, 0.95, 0.85) * (0.06 + 4.0 * uNight);
+else if (vMat.x > 1.5 && vMat.x < 2.5) totalEmissiveRadiance += vec3(1.0, 0.05, 0.03) * (0.10 + 2.4 * uNight);
+else if (vMat.x > 2.5) totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * (vMat.w > 1.5 && vMat.w < 2.5 ? 0.34 : 0.9) * uNight;`);
   };
   return mat;
 }
