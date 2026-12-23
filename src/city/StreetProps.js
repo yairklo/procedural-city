@@ -1,4 +1,4 @@
-import { isJaffa, isMarketLane, nearLine } from './Boulevard.js';
+import { balconyFarGeometry, isJaffa, isMarketLane, nearLine } from './Boulevard.js';
 // Jerusalem street furniture and trees, placed per map chunk:
 //   - black iron street lanterns along streets (both sides, staggered) and pedestrian ways;
 //   - stone benches along pedestrian streets and in parks / plazas;
@@ -10,7 +10,9 @@ import { isJaffa, isMarketLane, nearLine } from './Boulevard.js';
 // Rendering uses one merged, vertex-coloured geometry per prop type, drawn as InstancedMesh.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { propKit, V } from './FoliageKit.js';
+import { treeModels } from './FoliageTrees.js';
+import { createFoliageMaterial } from './Foliage.js';
 import { pointInRings, distanceToEdges, ringsBounds } from './footprint.js';
 
 const LAMP_SPACING = 28; // m along a street, per side (the other side is staggered)
@@ -164,6 +166,19 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
     trees.push({ x: t.x, y: t.y, z: t.z, species: rng.chance(0.35) ? 'cypress' : 'olive', s: t.crownRadius / 2.5, ry: rng.range(0, Math.PI * 2) });
   }
 
+  // Kinds of tree beyond the two species: Aleppo pines in the parks, broad shade trees along the
+  // streets. Chosen from the position, so the random stream (and every other prop) is unchanged.
+  // A renderer that ignores `variety` still gets a tree of `species`.
+  const firstOsm = trees.length - osmTrees.length;
+  trees.forEach((t, i) => {
+    if (t.species !== 'olive') return;
+    const k = hash1(t.x * 0.37 + t.z * 0.73), street = i >= firstOsm;
+    if (street ? k < 0.45 : k < 0.14) t.variety = 'canopy';
+    else if (k > (street ? 0.8 : 0.6)) t.variety = 'pine';
+    // Full-grown pines and shade trees are twice an olive's size: keep crowns off the walls.
+    if (t.variety) t.s *= t.variety === 'pine' ? 0.85 : 0.72;
+  });
+
   return { lamps, benches, bollards, trees, cafes };
 }
 
@@ -172,29 +187,28 @@ export function generateStreetProps({ roads, parks, osmTrees = [], terrain, rng,
 // -----------------------------------------------------------------------------------------------
 
 /**
- * Paints a geometry with one color (linear), non-indexed, without UVs. Per-vertex surface:
- * aSurf = (roughness, metalness, leaf). `facet` recomputes normals per face (low-poly look);
- * `leaf` marks foliage (matte, lit a little from behind, see createStreetPropMaterial);
- * `jitter` varies the brightness per face (mottled foliage).
+ * Shared geometries, origin at ground level, facing +Z:
+ *   lamp     cast-iron Jerusalem lantern: turned base and shaft, ladder bar, four-sided glazed
+ *            lantern with an ogee cap (glass glows at night), ~4.4 m
+ *   lampFar  the lantern's outline in a few faces, for distant cells
+ *   bench    Jerusalem-stone bench, 1.8 m
+ *   bollard  turned iron post on a stone collar
+ *   wallLantern, windowBox  wall fittings of the old streets (see their own origins)
+ *   cypress, olive, pine                          trees (FoliageTrees.js)
+ *   cypressFar, oliveFar, pineFar, canopyFar      the same outlines for distant cells
  */
-function paint(geo, hex, glow = 0, { rough = 0.75, metal = 0.1, leaf = 0, facet = false, jitter = 0 } = {}) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  if (g !== geo) geo.dispose();
-  g.deleteAttribute('uv');
-  if (facet) g.computeVertexNormals();
-  const c = new THREE.Color(hex);
-  const n = g.getAttribute('position').count;
-  const col = new Float32Array(n * 3), gl = new Float32Array(n), surf = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const f = jitter ? 1 + jitter * (hash1(Math.floor(i / 3) * 7.13 + hex) * 2 - 1) : 1;
-    col[i * 3] = c.r * f; col[i * 3 + 1] = c.g * f; col[i * 3 + 2] = c.b * f;
-    gl[i] = glow;
-    surf[i * 3] = rough; surf[i * 3 + 1] = metal; surf[i * 3 + 2] = leaf;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('aGlow', new THREE.BufferAttribute(gl, 1));
-  g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 3));
-  return g;
+export function createStreetPropGeometries() {
+  return {
+    lamp: lampGeometry(),
+    lampFar: lampFarGeometry(),
+    balconyFar: balconyFarGeometry(),
+    bench: benchGeometry(),
+    bollard: bollardGeometry(),
+    wallLantern: wallLanternGeometry(),
+    windowBox: windowBoxGeometry(),
+    ...Object.fromEntries(Object.entries(treeModels).map(([name, build]) => [name, build()])),
+    pool: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+  };
 }
 
 const hash1 = (x) => {
@@ -202,141 +216,97 @@ const hash1 = (x) => {
   return s - Math.floor(s);
 };
 
-/** Moves every vertex radially (around the Y axis) by a deterministic amount: irregular silhouettes. */
-function roughen(geo, amount, seed) {
-  const pos = geo.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    // Hash the rounded position so coincident vertices move together (no cracks).
-    const k = 1 + amount * (hash1(Math.round(x * 97) * 3.1 + Math.round(y * 97) * 5.7 + Math.round(z * 97) * 7.3 + seed) * 2 - 1);
-    pos.setXYZ(i, x * k, y, z * k);
+const IRON = 0x373d3b, GLASS = 0xffe2a8, STONE = 0xd2c3a6, STONE_DARK = 0xbcab8c;
+
+function lampGeometry() {
+  const k = propKit(), Q = Math.PI / 4;
+  k.use('iron');
+  k.lathe(0, 0, 0, [[0.2, 0], [0.19, 0.1], [0.15, 0.42], [0.056, 0.68]], 6, IRON, { faceted: true });
+  k.lathe(0, 0, 0, [[0.054, 0.66], [0.04, 3.18], [0.07, 3.25], [0.036, 3.33], [0.075, 3.6]], 5, IRON, { faceted: false });
+  // Ladder bar, and two scrolls that carry the lantern.
+  k.box(0, 3.42, 0, 0.5, 0.024, 0.024, IRON);
+  for (const s of [-1, 1]) k.beam(V(0, 3.3, 0.03 * s), V(0, 3.62, 0.14 * s), 0.012, IRON, 3);
+  // Lantern: tray, four leaning corner bars, glass, eaves and ogee cap.
+  k.lathe(0, 3.6, 0, [[0.07, 0], [0.17, 0.04]], 4, IRON, { turn: Q });
+  for (let i = 0; i < 4; i++) {
+    const a = Q + i * 2 * Q, s = Math.sin(a), c = Math.cos(a);
+    k.beam(V(s * 0.155, 3.64, c * 0.155), V(s * 0.235, 4.07, c * 0.235), 0.012, IRON, 3);
   }
-  return geo;
+  k.lathe(0, 4.05, 0, [[0.285, 0], [0.285, 0.03], [0.12, 0.19], [0.085, 0.25], [0.022, 0.31], [0, 0.42]], 4, IRON, { turn: Q });
+  k.use('glaze', 1);
+  k.lathe(0, 3.6, 0, [[0.135, 0.045], [0.222, 0.46]], 4, GLASS, { turn: Q });
+  return k.bake();
 }
 
-const merge = (parts) => {
-  const g = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  g.computeBoundingSphere();
-  return g;
-};
-
-/**
- * Merged geometries, origin at ground level, facing +Z:
- *   lamp     classic black iron Jerusalem lantern: fluted base, slim post, crossbar and a
- *            four-sided lantern with a pointed cap (glass glows at night), ~4.2 m
- *   bench    Jerusalem-stone block bench, 1.8 m
- *   bollard  short black iron post with a stone base
- *   cypress  tall slender Italian cypress, faceted dark-green flame, ~9.3 m
- *   olive    twisted low-poly trunk forking into limbs under 4 silvery-green clouds, ~4.5 m
- */
-export function createStreetPropGeometries() {
-  const IRON = 0x121212, GLASS = 0xffe2a8, STONE = 0xcdbfa8, STONE_DARK = 0xb4a58d;
-  const lamp = merge([
-    paint(new THREE.CylinderGeometry(0.16, 0.22, 0.7, 8).translate(0, 0.35, 0), IRON),
-    paint(new THREE.CylinderGeometry(0.06, 0.08, 3.1, 6).translate(0, 2.2, 0), IRON),
-    paint(new THREE.BoxGeometry(0.5, 0.05, 0.05).translate(0, 3.55, 0), IRON),
-    paint(new THREE.CylinderGeometry(0.2, 0.13, 0.45, 4, 1).rotateY(Math.PI / 4).translate(0, 3.85, 0), GLASS, 1),
-    paint(new THREE.ConeGeometry(0.26, 0.3, 4).rotateY(Math.PI / 4).translate(0, 4.22, 0), IRON),
-    paint(new THREE.SphereGeometry(0.05, 6, 4).translate(0, 4.4, 0), IRON),
-  ]);
-  const bench = merge([
-    paint(new THREE.BoxGeometry(1.8, 0.12, 0.55).translate(0, 0.44, 0), STONE),
-    paint(new THREE.BoxGeometry(0.35, 0.38, 0.45).translate(-0.62, 0.19, 0), STONE_DARK),
-    paint(new THREE.BoxGeometry(0.35, 0.38, 0.45).translate(0.62, 0.19, 0), STONE_DARK),
-  ]);
-  const bollard = merge([
-    paint(new THREE.CylinderGeometry(0.14, 0.16, 0.12, 8).translate(0, 0.06, 0), STONE),
-    paint(new THREE.CylinderGeometry(0.09, 0.11, 0.75, 8).translate(0, 0.49, 0), IRON),
-    paint(new THREE.SphereGeometry(0.1, 8, 4).translate(0, 0.88, 0), IRON),
-  ]);
-  const cypress = cypressGeometry();
-  const olive = oliveGeometry();
-  return { lamp, bench, bollard, cypress, olive, pool: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2) };
+/** Street lantern for a distance (over ~120 m): the same silhouette and glow in a few boxes. */
+function lampFarGeometry() {
+  const k = propKit(), Q = Math.PI / 4;
+  k.use('iron');
+  k.lathe(0, 0, 0, [[0.19, 0], [0.14, 0.5], [0.05, 0.68], [0.042, 3.6]], 3, IRON);
+  k.lathe(0, 4.05, 0, [[0.285, 0], [0.1, 0.22], [0, 0.42]], 4, IRON, { turn: Q });
+  k.use('glaze', 1);
+  k.lathe(0, 3.6, 0, [[0.15, 0], [0.225, 0.46]], 4, GLASS, { turn: Q });
+  return k.bake();
 }
 
-// Foliage greens (sRGB): deep cypress greens; silvery olive greens.
-const CYPRESS_GREENS = [0x1d3a1c, 0x234320, 0x1a3319];
-const OLIVE_GREENS = [0x8e9982, 0x7f8a72, 0x9ca58f, 0x737e68]; // grey-green: the silvery underside of olive leaves
-const LEAF = { rough: 0.95, metal: 0, leaf: 1, facet: true, jitter: 0.12 };
-
-/**
- * Italian cypress: a short trunk and a tall, slender flame of foliage. The body is a stack
- * of 7-sided frustums (widest a quarter of the way up, tapering to a point), roughened so
- * the silhouette isn't a perfect cone, plus a second, slightly turned lobe for depth.
- */
-function cypressGeometry() {
-  const parts = [paint(new THREE.CylinderGeometry(0.1, 0.16, 1.1, 5).translate(0, 0.55, 0), 0x4a3a2c, 0, { rough: 0.95, metal: 0, facet: true })];
-  const profile = [[0.8, 0.32], [1.6, 0.74], [2.7, 0.92], [4.0, 0.88], [5.3, 0.74], [6.5, 0.56], [7.6, 0.36], [8.6, 0.15], [9.3, 0]];
-  for (const [lobe, scale, turn] of [[0, 1, 0], [1, 0.86, Math.PI / 7]]) {
-    for (let i = 0; i < profile.length - 1; i++) {
-      const [y0, r0] = profile[i], [y1, r1] = profile[i + 1];
-      const band = new THREE.CylinderGeometry(r1 * scale, r0 * scale, y1 - y0, 7, 1, i > 0)
-        .rotateY(turn)
-        .translate(lobe * 0.08, (y0 + y1) / 2 + lobe * 0.15, lobe * -0.06);
-      parts.push(paint(roughen(band, 0.14, i * 13 + lobe * 71), CYPRESS_GREENS[(i + lobe) % CYPRESS_GREENS.length], 0, LEAF));
-    }
+/** Wall lantern of the old streets. Origin: bottom centre of its glass; the wall is at z = -0.54. */
+function wallLanternGeometry() {
+  const k = propKit(), Q = Math.PI / 4;
+  k.use('iron');
+  k.box(0, 0.32, -0.515, 0.1, 0.46, 0.05, IRON);
+  k.tube([V(0, 0.2, -0.5), V(0, 0.42, -0.36), V(0, 0.55, -0.16), V(0, 0.54, 0)], 0.018, 4, IRON);
+  k.beam(V(0, 0.5, -0.5), V(0, 0.54, -0.1), 0.012, IRON, 3);
+  k.lathe(0, 0, 0, [[0.02, -0.12], [0.05, -0.07], [0.13, -0.02], [0.13, 0.01]], 4, IRON, { turn: Q });
+  for (let i = 0; i < 4; i++) {
+    const a = Q + i * 2 * Q, s = Math.sin(a), c = Math.cos(a);
+    k.beam(V(s * 0.12, 0, c * 0.12), V(s * 0.18, 0.33, c * 0.18), 0.011, IRON, 3);
   }
-  return merge(parts);
+  k.lathe(0, 0, 0, [[0.18, 0.32], [0.225, 0.33], [0.225, 0.35], [0.08, 0.46], [0.02, 0.56]], 4, IRON, { turn: Q });
+  k.use('glaze', 1);
+  k.lathe(0, 0, 0, [[0.105, 0.01], [0.168, 0.33]], 4, GLASS, { turn: Q });
+  return k.bake();
+}
+
+/** Terracotta trough of geraniums under a window. Origin: bottom centre of the trough; the wall is at z = -0.16. */
+function windowBoxGeometry() {
+  const k = propKit();
+  k.use('clay');
+  k.box(0, 0.09, 0, 0.84, 0.2, 0.26, 0xa4725a);
+  k.slab(0, 0.205, 0, 0.92, 0.05, 0.32, 0xb08168, { bevel: 0.015, top: true });
+  k.use('iron');
+  for (const s of [-1, 1]) k.tube([V(0.3 * s, -0.16, -0.16), V(0.3 * s, -0.02, 0.1), V(0.3 * s, 0.06, 0.15)], 0.012, 3, IRON);
+  for (let i = 0; i < 4; i++) k.tuft(-0.33 + i * 0.22, 0.19, 0, 0.46, 0.42 + 0.06 * Math.sin(i * 3), 3, ['geranium'], { seed: i + 3, lean: 0.35, flex: 0.2 });
+  for (const s of [-1, 1]) k.card(V(0.2 * s, 0.3, 0.13), V(0.08 * s, -1, 0.1), V(1, 0, 0), 0.44, 0.36, 'hedge', { normal: V(0, 0.35, 0.93), flex: 0.2 });
+  return k.bake();
+}
+
+function benchGeometry() {
+  const k = propKit();
+  k.use('stone');
+  k.slab(0, 0.445, 0, 1.8, 0.11, 0.54, STONE, { bevel: 0.03 });
+  for (const s of [-1, 1]) {
+    k.box(s * 0.62, 0.365, 0, 0.34, 0.05, 0.46, STONE);
+    k.box(s * 0.62, 0.2, 0, 0.27, 0.3, 0.4, STONE_DARK, { bottom: false });
+    k.slab(s * 0.62, 0.035, 0, 0.36, 0.1, 0.48, STONE_DARK, { bevel: 0.025, top: true });
+  }
+  return k.bake();
+}
+
+function bollardGeometry() {
+  const k = propKit();
+  k.use('stone');
+  k.lathe(0, 0, 0, [[0.155, -0.03], [0.155, 0.05], [0.1, 0.075]], 8, STONE);
+  k.use('iron');
+  k.lathe(0, 0, 0, [[0.105, 0.07], [0.072, 0.17], [0.066, 0.7], [0.088, 0.75], [0.05, 0.8], [0.086, 0.88], [0, 0.975]], 8, IRON);
+  return k.bake();
 }
 
 /**
- * Olive tree: a gnarled trunk leaning one way then the other, forking into three limbs,
- * each ending in a lumpy low-poly cloud of silvery-green leaves, plus one on top (4 clouds).
+ * Material of all props and plants. `material.userData.depthMaterial` is its shadow twin (same
+ * leaf cut-outs and wind): set it as `mesh.customDepthMaterial`. Without it shadows still have
+ * leaf shapes, they just don't sway.
  */
-function oliveGeometry() {
-  const BARK = 0x6a5c4c;
-  const barkOpts = { rough: 0.95, metal: 0, facet: true };
-  const Y = new THREE.Vector3(0, 1, 0);
-  // A limb starting at `from`, tilted by `tilt` (around Z) then turned to `heading` (around Y).
-  const limb = (from, len, r0, r1, tilt, heading) => {
-    const g = new THREE.CylinderGeometry(r1, r0, len, 6).translate(0, len / 2, 0).rotateZ(tilt).rotateY(heading).translate(from.x, from.y, from.z);
-    const tip = new THREE.Vector3(0, len, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), tilt).applyAxisAngle(Y, heading).add(from);
-    return { g: paint(roughen(g, 0.1, len * 31), BARK, 0, barkOpts), tip };
-  };
-  const trunk = limb(new THREE.Vector3(0, 0, 0), 1.05, 0.3, 0.21, 0.2, 0);
-  const upper = limb(trunk.tip, 0.8, 0.21, 0.16, -0.38, 0.4);
-  const forks = [
-    limb(upper.tip, 1.1, 0.13, 0.07, 0.75, 0.3),
-    limb(upper.tip, 1.0, 0.12, 0.07, 0.7, 2.4),
-    limb(upper.tip, 0.9, 0.11, 0.06, 0.55, 4.3),
-  ];
-  const parts = [trunk.g, upper.g, ...forks.map((f) => f.g)];
-  const clouds = [
-    [forks[0].tip, 1.15], [forks[1].tip, 1.05], [forks[2].tip, 0.95],
-    [upper.tip.clone().add(new THREE.Vector3(0, 1.25, 0)), 1.0], // crown top
-  ];
-  clouds.forEach(([c, r], i) => {
-    const g = roughen(new THREE.IcosahedronGeometry(r, 0).scale(1.3, 0.75, 1.3), 0.18, i * 17 + 5).translate(c.x, c.y + 0.25, c.z);
-    parts.push(paint(g, OLIVE_GREENS[i % OLIVE_GREENS.length], 0, LEAF));
-  });
-  return merge(parts);
-}
-
-/** Vertex-coloured props; parts flagged aGlow light up warm at night (lantern glass). */
-export function createStreetPropMaterial(uniforms) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
-  mat.customProgramCacheKey = () => 'street-props-v2';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = uniforms.uNight;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute vec3 aSurf;\nvarying float vGlow;\nvarying vec3 vSurf;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGlow = aGlow;\n  vSurf = aSurf;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying vec3 vSurf;')
-      // Per-part surface: matte foliage and stone, satin iron.
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vSurf.x;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = vSurf.y;')
-      .replace('#include <emissivemap_fragment>', [
-        '#include <emissivemap_fragment>',
-        '  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * (0.15 + 1.9 * uNight);',
-        '  // Foliage lets some daylight through: shaded leaves keep a little of their colour',
-        '  // instead of going flat black (a cheap stand-in for subsurface scattering).',
-        '  totalEmissiveRadiance += diffuseColor.rgb * vSurf.z * 0.14 * (1.0 - 0.85 * uNight);',
-      ].join('\n'));
-  };
-  return mat;
-}
+export const createStreetPropMaterial = createFoliageMaterial;
 
 /**
  * Soft light pools on the ground (street lamps, headlights): additive quads with a radial

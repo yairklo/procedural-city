@@ -21,7 +21,7 @@ export const LOD = {
   solar: { near: 0, far: 450 },
   arch: { near: 0, far: 190 },
   cafe: { near: 0, far: 190 },
-  lamp: { near: 0, far: 260 },
+  lamp: { near: 60, far: 420, standIn: 'lampFar' },
   bench: { near: 0, far: 170 },
   manhole: { near: 0, far: 70 },
   gully: { near: 0, far: 60 },
@@ -32,6 +32,19 @@ export const LOD = {
   cabinet: { near: 0, far: 130 },
   litterBin: { near: 0, far: 110 },
   bollard: { near: 0, far: 130 },
+  // Trees never vanish inside a detailed cell; medium cells draw the stand-ins directly.
+  olive: { near: 70, far: 4000, standIn: 'oliveFar' },
+  cypress: { near: 80, far: 4000, standIn: 'cypressFar' },
+  pine: { near: 95, far: 4000, standIn: 'pineFar' },
+  canopy: { near: 90, far: 4000, standIn: 'canopyFar' },
+  grasses: { near: 0, far: 90 },
+  roseBed: { near: 0, far: 220 },
+  gardenWall: { near: 0, far: 220 },
+  entrance: { near: 0, far: 220 },
+  gardenPergola: { near: 0, far: 320 },
+  picnic: { near: 0, far: 180 },
+  windowBox: { near: 0, far: 170 },
+  wallLantern: { near: 0, far: 190 },
 };
 
 const MOVE = 5; // repack after the camera moved this far
@@ -59,6 +72,7 @@ export class LodBatch {
     m.instanceColor.setUsage(THREE.DynamicDrawUsage);
     m.name = part.name;
     m.castShadow = part.cast;
+    if (material.userData.depthMaterial) m.customDepthMaterial = material.userData.depthMaterial; // leaf shapes that sway
     m.receiveShadow = part.receive;
     m.count = 0;
     m.visible = false;

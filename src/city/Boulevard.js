@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { propKit, V } from './FoliageKit.js';
 
 export const isJaffa = (road) =>
   /^(jaffa( road| street)?|יפו)$/i.test(road.nameEn ?? road.name ?? '') || road.nameLocal === 'יפו';
@@ -27,8 +28,9 @@ export function nearLine(a, x, z, radius) {
   return false;
 }
 
-// A reusable local frame for compound street assets. Parts are baked once,
-// with face normals and linear vertex colours, then repeated as instances.
+// A reusable local frame for compound street assets with the plain 'trim' material. Parts are
+// baked once, with face normals and linear vertex colours, then repeated as instances.
+// Models for the 'props' material (plants, lamps, balconies) use propKit, see FoliageKit.js.
 export function assembly() {
   const parts = [];
   function add(g, hex) {
@@ -58,26 +60,54 @@ export function assembly() {
   return { add, box, beam, bake };
 }
 
+/** Stone balcony on scrolled corbels, with a slim iron rail and a terracotta trough of geraniums. */
 export function balconyGeometry() {
-  const { box, bake } = assembly();
-  const iron = 0x293737;
-  box(0, 0, 0.39, 2.88, 0.19, 0.88, 0xd4bea0);
-  box(0, -0.11, 0.39, 2.72, 0.07, 0.78, 0xb29a78);
-  for (const x of [-1.32, 1.32]) {
-    box(x, -0.23, 0.18, 0.19, 0.32, 0.42, 0xbdac8e);
-    for (let i = 0; i < 5; i++) box(x, 0.54, 0.15 * i + 0.09, 0.038, 0.96, 0.038, iron);
-    box(x, 1.04, 0.38, 0.065, 0.065, 0.78, iron);
+  const k = propKit();
+  const iron = 0x3c4341;
+  k.use('stone');
+  k.slab(0, 0.03, 0.39, 2.88, 0.13, 0.88, 0xd9c8a8, { bevel: 0.03 });
+  k.box(0, -0.075, 0.37, 2.74, 0.08, 0.8, 0xc3af8d);
+  for (const x of [-1.2, 1.2]) {
+    k.box(x, -0.17, 0.27, 0.17, 0.12, 0.56, 0xcbb897);
+    k.box(x, -0.3, 0.14, 0.15, 0.17, 0.3, 0xc3af8d);
   }
-  for (let i = -8; i <= 8; i++) box(i * 0.164, 0.56, 0.76, 0.034, 0.96, 0.034, iron);
-  for (const y of [0.2, 0.87, 1.04]) box(0, y, 0.76, 2.71, 0.055, 0.055, iron);
-  box(-0.53, 0.77, 0.86, 1.01, 0.24, 0.26, 0x98563d);
-  box(-0.53, 0.9, 0.86, 1.06, 0.06, 0.3, 0xcd8053);
-  for (let i = 0; i < 9; i++) {
-    const x = -0.98 + 0.112 * i;
-    box(x, 0.98, 0.92, 0.15, 0.13 + 0.11 * Math.cos(i * 4), 0.22, i % 2 ? 0x507537 : 0x38532b);
-    box(x, 1.06 + 0.06 * Math.cos(i * 4), 1.01, 0.095, 0.087, 0.09, i % 2 ? 0xd34044 : 0xf19885);
+  k.use('iron');
+  for (const x of [-1.36, 1.36]) {
+    for (let i = 0; i < 4; i++) k.beam(V(x, 0.09, 0.18 * i + 0.09), V(x, 1.03, 0.18 * i + 0.09), 0.01, iron, 3);
+    k.box(x, 1.04, 0.39, 0.045, 0.022, 0.78, iron);
+    k.box(x, 0.19, 0.39, 0.02, 0.02, 0.76, iron);
+    // Newel post with a small ball.
+    k.lathe(x, 0.09, 0.77, [[0.022, 0], [0.016, 0.93], [0.034, 0.99], [0, 1.05]], 5, iron, { faceted: false });
   }
-  return bake();
+  for (let i = -8; i <= 8; i++) k.beam(V(i * 0.152, 0.19, 0.77), V(i * 0.152, 1.03, 0.77), 0.01, iron, 3);
+  k.box(0, 1.04, 0.77, 2.72, 0.022, 0.045, iron);
+  k.box(0, 0.19, 0.77, 2.7, 0.02, 0.02, iron);
+  k.box(0, 0.88, 0.77, 2.7, 0.014, 0.014, iron);
+  // Trough hooked over the rail.
+  k.use('clay');
+  k.box(-0.53, 0.75, 0.89, 0.98, 0.2, 0.2, 0xa4725a);
+  k.slab(-0.53, 0.865, 0.89, 1.04, 0.045, 0.25, 0xb08168, { bevel: 0.015, top: true });
+  k.use('soil');
+  for (let i = 0; i < 5; i++) k.tuft(-0.93 + i * 0.2, 0.82, 0.89, 0.42, 0.4 + 0.05 * Math.sin(i * 3), 3, ['geranium'], { seed: i + 3, lean: 0.35, flex: 0.25 });
+  for (let i = 0; i < 3; i++) k.card(V(-0.86 + i * 0.33, 0.93, 1.0), V(0.05, -1, 0.1), V(1, 0, 0), 0.4, 0.34, 'hedge', { normal: V(0, 0.35, 0.93), flex: 0.25 });
+  // A potted herb on the floor.
+  k.use('clay');
+  k.lathe(0.95, 0.095, 0.5, [[0.1, 0], [0.14, 0.2], [0.16, 0.21], [0.16, 0.25], [0.12, 0.25]], 8, 0xa9765c);
+  k.tuft(0.95, 0.3, 0.5, 0.42, 0.52, 3, ['rosemary'], { seed: 2, lean: 0.2, flex: 0.25 });
+  return k.bake();
+}
+
+/** The same balcony from a distance: slab, the rail as an even tone, a hint of flowers. */
+export function balconyFarGeometry() {
+  const k = propKit();
+  k.use('stone');
+  k.box(0, 0, 0.39, 2.88, 0.19, 0.88, 0xd4bea0);
+  k.use('iron');
+  k.box(0, 0.56, 0.76, 2.71, 0.5, 0.03, 0x6c6a62);
+  k.use('clay');
+  k.box(-0.53, 0.8, 0.88, 1.0, 0.2, 0.22, 0xa4725a);
+  k.card(V(-0.53, 0.84, 0.92), V(0, 1, 0.15), V(1, 0, 0), 1.1, 0.42, 'geranium', { normal: V(0, 0.5, 0.87), flex: 0.1 });
+  return k.bake();
 }
 
 export function balconies(buildings) {
@@ -151,54 +181,52 @@ export function tramLine(length, at, terrain) {
   return flat;
 }
 
-// Pavement café: two bentwood chairs, a pedestal table, porcelain and a
-// scalloped canvas parasol. A single instance fits in a 2.4 m clear circle.
+// Pavement café: two bentwood chairs, a pedestal table, porcelain and a scalloped canvas
+// parasol. A single instance fits in a 2.4 m clear circle.
 export function cafeGeometry() {
-  const { add, box, beam, bake } = assembly();
-  const metal = 0x273138,
-    wood = 0xb07143;
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  function round(x, y, z, r, h, color) {
-    add(new THREE.CylinderGeometry(r, r, h, 14).translate(x, y, z), color);
-  }
-  round(0, 0.085, 0, 0.27, 0.09, metal);
-  round(0, 0.4, 0, 0.054, 0.74, metal);
-  round(0, 0.78, 0, 0.42, 0.058, wood);
-  round(0, 1.69, 0, 0.03, 1.86, metal);
+  const k = propKit();
+  const metal = 0x3a4041, wood = 0x967354, china = 0xf1e8d6;
+  k.use('iron');
+  k.lathe(0, 0.03, 0, [[0.28, 0], [0.28, 0.025], [0.1, 0.05], [0.035, 0.12], [0.028, 0.66], [0.06, 0.7], [0.16, 0.725]], 8, metal);
+  k.use('wood');
+  k.lathe(0, 0.755, 0, [[0.38, 0], [0.42, 0.012], [0.42, 0.03], [0.41, 0.042], [0, 0.042]], 16, wood);
+  k.beam(V(0, 0.79, 0), V(0, 2.8, 0), 0.02, 0x86694f, 6);
   for (const sign of [-1, 1]) {
     const x = sign * 0.79;
-    round(x, 0.49, 0, 0.232, 0.06, wood);
-    for (const a of [-1, 1])
-      for (const b of [-1, 1]) {
-        beam(V(x + 0.19 * a, -0.09, 0.19 * b), V(x + 0.13 * a, 0.49, 0.13 * b), 0.021, metal);
-      }
-    for (const a of [-1, 1]) beam(V(x + 0.15 * sign, 0.49, 0.15 * a), V(x + 0.25 * sign, 0.99, 0.19 * a), 0.023, metal);
-    for (const y of [0.81, 0.94]) box(x + 0.23 * sign, y, 0, 0.044, 0.085, 0.41, wood);
-    round(sign * 0.23, 0.815, 0.03, 0.103, 0.017, 0xfff3d6);
-    round(sign * 0.23, 0.872, 0.03, 0.059, 0.105, 0xf7e6ca);
-    round(sign * 0.23, 0.926, 0.03, 0.048, 0.006, 0x482b17);
+    k.use('wood');
+    k.lathe(x, 0.455, 0, [[0.19, -0.02], [0.215, 0], [0.215, 0.02], [0.2, 0.032], [0, 0.024]], 12, wood);
+    k.use('iron');
+    for (const b of [-1, 1]) {
+      k.beam(V(x - 0.2 * sign, -0.09, 0.19 * b), V(x - 0.13 * sign, 0.45, 0.13 * b), 0.013, metal, 4);
+      // Back leg and back upright are one bent piece.
+      k.tube([V(x + 0.22 * sign, -0.09, 0.18 * b), V(x + 0.17 * sign, 0.45, 0.15 * b), V(x + 0.24 * sign, 0.86, 0.15 * b)], 0.013, 4, metal);
+    }
+    k.tube([V(x + 0.24 * sign, 0.86, -0.15), V(x + 0.26 * sign, 0.96, -0.08), V(x + 0.26 * sign, 0.96, 0.08), V(x + 0.24 * sign, 0.86, 0.15)], 0.013, 4, metal);
+    k.tube([V(x + 0.21 * sign, 0.68, -0.15), V(x + 0.24 * sign, 0.7, 0), V(x + 0.21 * sign, 0.68, 0.15)], 0.012, 4, metal);
+    k.use('glaze');
+    k.lathe(sign * 0.22, 0.798, 0.05, [[0.05, 0], [0.075, 0.012], [0, 0.008]], 9, china);
+    k.lathe(sign * 0.22, 0.806, 0.05, [[0.022, 0], [0.038, 0.03], [0.041, 0.055], [0.036, 0.055], [0.034, 0.044]], 8, china);
+    k.lathe(sign * 0.22, 0.849, 0.05, [[0.035, 0], [0, 0.001]], 8, 0x4a2f1f);
   }
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6,
-      color = i % 2 ? 0xe4bc77 : 0x913c26;
-    // Explicit folded panels leave no gaps at the ribs.
-    const p = (t) => [1.22 * Math.sin(t), 2.28, 1.22 * Math.cos(t)];
-    const l = p(a),
-      r = p(a + Math.PI / 6),
-      tip = [0, 2.73, 0];
-    const down = ([x, y, z]) => [x, y - 0.135, z];
-    const g = new THREE.BufferGeometry();
-    g.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(
-        [...tip, ...l, ...r, ...tip, ...r, ...l, ...l, ...down(l), ...r, ...r, ...down(l), ...down(r)],
-        3,
-      ),
-    );
-    g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    g.computeVertexNormals();
-    add(g, color);
-    beam(V(...tip), V(...l), 0.014, metal);
+  // Small pot of rosemary on the table.
+  k.use('clay');
+  k.lathe(0.02, 0.797, -0.2, [[0.035, 0], [0.048, 0.075], [0.04, 0.075]], 7, 0xa9765c);
+  k.tuft(0.02, 0.86, -0.2, 0.17, 0.2, 3, ['rosemary'], { flex: 0.1 });
+  // Canopy: panels sag between the ribs and end in a scalloped valance.
+  k.use('cloth');
+  const ribs = 8, rim = (a, r, y) => V(r * Math.sin(a), y, r * Math.cos(a));
+  for (let i = 0; i < ribs; i++) {
+    const a = (i * 2 * Math.PI) / ribs, b = a + (2 * Math.PI) / ribs, m = (a + b) / 2, color = i % 2 ? 0xe3d3b0 : 0x96604c;
+    const tip = V(0, 2.73, 0), l = rim(a, 1.22, 2.28), r = rim(b, 1.22, 2.28), c = rim(m, 1.13, 2.29);
+    const ml = rim(a, 0.62, 2.53), mr = rim(b, 0.62, 2.53), mc = rim(m, 0.56, 2.5);
+    k.sheet([[tip, ml, mc], [tip, mc, mr], [ml, l, c], [ml, c, mc], [mc, c, r], [mc, r, mr]], color);
+    const dl = l.clone().setY(2.17), dr = r.clone().setY(2.17), dc = c.clone().setY(2.13);
+    k.sheet([[l, dl, dc], [l, dc, c], [c, dc, dr], [c, dr, r]], color, 0.92);
+    k.use('wood');
+    k.beam(V(0, 2.69, 0), l.clone().add(V(0, -0.015, 0)), 0.009, 0x86694f, 3);
+    k.use('cloth');
   }
-  return bake();
+  k.use('wood');
+  k.lathe(0, 2.7, 0, [[0.03, 0], [0.035, 0.05], [0, 0.1]], 6, 0x86694f, { faceted: false });
+  return k.bake();
 }

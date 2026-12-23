@@ -123,15 +123,7 @@ function balconyStoneFar() {
   box(0, 0.42, 0.62, 2.9, 1.08, 1.26, 0xf0ebe2);
   return bake();
 }
-function balconyFar() {
-  const { box, bake } = assembly();
-  box(0, 0, 0.39, 2.88, 0.19, 0.88, 0xd4bea0);
-  box(0, 0.56, 0.76, 2.71, 0.5, 0.03, 0x6c6a62); // the railing seen as an even tone
-  box(-0.53, 0.86, 0.86, 1.01, 0.36, 0.26, 0x7b6240);
-  return bake();
-}
-
-export const roofModels = { condenserFar, waterTankFar, dishFar, balconyStone, balconyStoneFar, balconyFar, stairHead, waterTank, dish, aerial, laundry, pergola, condenser };
+export const roofModels = { condenserFar, waterTankFar, dishFar, balconyStone, balconyStoneFar, stairHead, waterTank, dish, aerial, laundry, pergola, condenser };
 
 /** Picks and places roof furniture; keeps clear of what is already up there. Seeded per building. */
 export function roofFurniture(building, taken, out, collision) {
