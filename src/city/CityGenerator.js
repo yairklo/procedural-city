@@ -1607,9 +1607,9 @@ float surfRough = 0.0;
 #if defined(SURF_PAVING)
   // 60 x 40 cm slabs, running bond.
   vec2 cell = vec2(p.x / 0.8, p.y / 0.5);
+  vec2 aa = fwidth(cell) + 1e-4; // before the bond offset, whose jumps would show as dashes
   cell.x += 0.5 * mod(floor(cell.y), 2.0);
   vec2 f = fract(cell);
-  vec2 aa = fwidth(cell) + 1e-4;
   float fade = smoothstep(0.15, 0.45, max(aa.x, aa.y));
   vec2 dmin = min(f, 1.0 - f);
   float joint = max(1.0 - smoothstep(0.012, 0.012 + aa.x, dmin.x), 1.0 - smoothstep(0.018, 0.018 + aa.y, dmin.y));
@@ -1699,7 +1699,7 @@ export function createCityMaterials(uniforms, options = {}) {
   const o = { ...DEFAULT_CITY_OPTIONS, ...options };
   const materials = {
     stone: createStoneMaterial(uniforms, o.floorHeight, { rooms: o.rooms !== false }),
-    silhouette: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    silhouette: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }) /* Lambert ignores the image-based light */,
     park: createSurfaceMaterial('grass', COLORS.park, { offset: -3 }),
     paving: createSurfaceMaterial('paving', COLORS.paving, { offset: -7, uniforms }),
     curb: createSurfaceMaterial('curb', COLORS.curb, { roughness: 0.85, offset: -11, uniforms }),
@@ -1820,7 +1820,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       });
       parts.push({ type: 'instances', name, material, geometry, count: items.length, matrices, colors, cast, receive, detail });
     };
-    const hung = wallDetails(source);
+    const hung = wallDetails(source, terrain);
     inst('Balconies', 'trim', 'balcony', hung.balconies, { detail: true });
     inst('StoneBalconies', 'trim', 'balconyStone', hung.stone, { detail: true });
     inst('Condensers', 'trim', 'condenser', hung.acs, { detail: true });
@@ -1952,7 +1952,7 @@ export function unpackChunkParts(parts) {
  */
 export function createGroundMaterial(uniforms, { mask, maskRect }) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  mat.customProgramCacheKey = () => 'world-ground-v3';
+  mat.customProgramCacheKey = () => 'world-ground-v5';
   const paving = new THREE.Color(COLORS.ground);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
@@ -1990,9 +1990,9 @@ vec2 groundBump = vec2(0.0);
 
   // Paving: 80 x 50 cm slabs in running bond.
   vec2 cell = vec2(p.x / 0.8, p.y / 0.5);
+  vec2 aa = fwidth(cell) + 1e-4; // before the bond offset, whose jumps would show as dashes
   cell.x += 0.5 * mod(floor(cell.y), 2.0);
   vec2 f = fract(cell);
-  vec2 aa = fwidth(cell) + 1e-4;
   float fade = smoothstep(0.15, 0.45, max(aa.x, aa.y));
   vec2 dmin = min(f, 1.0 - f);
   float joint = max(1.0 - smoothstep(0.012, 0.012 + aa.x, dmin.x), 1.0 - smoothstep(0.018, 0.018 + aa.y, dmin.y));
@@ -2014,19 +2014,30 @@ vec2 groundBump = vec2(0.0);
   vec2 tilt = (vec2(cityHash(vec3(slabId, 11.0)), cityHash(vec3(slabId, 12.0))) - 0.5) * 0.09 * worn * (1.0 - smoothstep(0.03, 0.1, max(aa.x, aa.y)));
 
   // Hillside: dry grass and terra rossa, limestone showing through on steeper slopes.
-  float n1 = cityFbm(p * 0.012), n2 = cityFbm(p * 0.09 + 7.0), n3 = cityHash(vec3(floor(p * 2.0), 9.0));
+  float n1 = cityFbm(p * 0.012), n2 = cityFbm(p * 0.09 + 7.0), n3 = cityNoise(p * 5.0);
   vec3 grass = vec3(0.26, 0.24, 0.13), earth = vec3(0.33, 0.2, 0.12), rock = vec3(0.44, 0.42, 0.37);
   vec3 nat = mix(grass, earth, smoothstep(0.4, 0.75, n1));
   float slope = 1.0 - smoothstep(0.88, 0.97, vGUp);
   nat = mix(nat, rock, clamp(smoothstep(0.64, 0.82, n2) * 0.3 + slope * 0.7, 0.0, 1.0));
   nat *= mix(0.9, 1.06, n3 * (1.0 - fade));
+  // Terraces: dry-stone walls following the contours, soil and grass between them.
+  float steep = smoothstep(0.03, 0.09, 1.0 - vGUp);
+  float th = vGPos.y / 2.6 + 0.35 * cityFbm(p * 0.02), tf = fract(th), ta = fwidth(th) + 1e-4;
+  float terrace = (1.0 - smoothstep(0.12, 0.16 + ta, abs(tf - 0.5) * 2.0)) * step(0.32, cityNoise(p * 0.035 + floor(th) * 3.1)) * (1.0 - smoothstep(0.2, 0.7, ta));
+  nat = mix(nat * mix(0.86, 1.1, tf), vec3(0.5, 0.46, 0.38) * (0.7 + 0.5 * cityNoise(p * 2.2)), terrace * steep * 0.8);
+  // Low scrub: dark clumps, denser in the folds of the land.
+  float scrubN = cityNoise(p * 0.42) * 0.6 + cityNoise(p * 1.1 + 9.0) * 0.4;
+  float scrub = smoothstep(0.6, 0.68, scrubN + 0.22 * (cityFbm(p * 0.02 + 40.0) - 0.45));
+  nat = mix(nat, vec3(0.105, 0.125, 0.06) * (0.7 + 0.6 * cityNoise(p * 3.7)), scrub * 0.85);
 
   // Yards and gaps between buildings, away from streets: trodden earth, weeds, broken paving.
   float yard = (1.0 - smoothstep(0.02, 0.2, footfall)) * smoothstep(0.34, 0.56, cityFbm(p * 0.045 + 20.0));
   vec3 soil = mix(vec3(0.40, 0.32, 0.225), vec3(0.265, 0.255, 0.14), smoothstep(0.42, 0.62, cityFbm(p * 0.16 + 5.0)));
-  soil *= mix(0.72, 1.12, cityFbm(p * 0.9)) * mix(1.0, 0.8 + 0.4 * n3, 1.0 - fade);
+  soil *= mix(0.72, 1.12, cityFbm(p * 0.9)) * mix(1.0, 0.7 + 0.6 * cityNoise(p * 9.0), 1.0 - fade);
   pave = mix(pave, soil, yard);
   groundRough *= 1.0 - yard;
+  // Nobody paves a hillside: open slopes stay natural inside the city too.
+  groundCity *= 1.0 - steep * (1.0 - smoothstep(0.05, 0.3, footfall));
   diffuseColor.rgb = mix(nat, pave, groundCity);
   groundBump = (vec2(cityBevel(f.x, 1.0 - f.x, 0.012, 0.05), cityBevel(f.y, 1.0 - f.y, 0.018, 0.07)) * -0.3 * (1.0 - fade) + tilt) * groundCity * (1.0 - yard);
 }`,

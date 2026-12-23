@@ -22,7 +22,7 @@ const LOOK = {
   day: {
     fog: rgb(SKY.hazeDay), haze: 0.00036, glow: 1,
     hemiSky: new THREE.Color(0xbfd3e6), hemiGround: new THREE.Color(0xe0bd8c), hemi: 0.12,
-    sun: new THREE.Color(0xffd9a3), sunIntensity: 4.3, env: 0.92, exposure: 1.0,
+    sun: new THREE.Color(0xffdfb0), sunIntensity: 4.6, env: 0.92, exposure: 1.0,
   },
   night: {
     // Moonlight from above, warm bounce of the street lamps from below.

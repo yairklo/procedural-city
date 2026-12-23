@@ -21,7 +21,7 @@ test('wall details stay on the window grid, off the corners and off the Old City
   for (let i = 0; i < 20; i++) {
     const d = wallDetails([b(3, i / 20 + 0.013)]);
     some += d.balconies.length;
-    for (const p of d.balconies) assert.ok(p.y >= 3.2 && p.y < 16);
+    for (const p of d.balconies) assert.ok(p.y > 2.4 && p.y < 16);
   }
   assert.ok(some > 0);
   assert.equal(balconyColumn(0, 0.01, 0, 1.0, 30, 3.3), false);

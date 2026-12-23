@@ -16,8 +16,8 @@ const v3 = (a) => `vec3(${a.map((x) => x.toFixed(5)).join(', ')})`;
 
 /** Linear HDR radiances (sunlit limestone is ~0.7). */
 export const SKY = Object.freeze({
-  zenith: [0.085, 0.19, 0.42],
-  mid: [0.22, 0.36, 0.56],
+  zenith: [0.06, 0.165, 0.42],
+  mid: [0.17, 0.32, 0.56],
   horizon: [0.52, 0.57, 0.62],
   sunHaze: [1.25, 0.86, 0.5],
   hazeDay: [0.4, 0.46, 0.53],

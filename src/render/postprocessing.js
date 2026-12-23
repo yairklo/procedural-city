@@ -26,7 +26,7 @@ export function createPostProcessing(renderer, scene, camera, { quality, sunDire
     gtao = new GTAOPass(scene, camera, 4, 4);
     gtao.setGBuffer(sceneRT.depthTexture, undefined); // normals come from the depth
     gtao.output = GTAOPass.OUTPUT.Off; // we mix it ourselves
-    gtao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.2, thickness: 1.4, distanceFallOff: 0.9, scale: 1.3, samples: quality.ao.samples, screenSpaceRadius: false });
+    gtao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.2, thickness: 1.4, distanceFallOff: 0.9, scale: 1.0, samples: quality.ao.samples, screenSpaceRadius: false });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
   }
 
@@ -164,7 +164,7 @@ const MIX = {
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       // Occlusion hides ambient light, not the sun, so bright surfaces take less of it; the
       // light that remains in a stone corner has bounced more often and is warmer.
-      float ao = mix(1.0, texture2D(tAO, vUv).r, aoAmount * mix(1.0, 0.45, smoothstep(0.25, 0.8, l)));
+      float ao = mix(1.0, max(texture2D(tAO, vUv).r, 0.3), aoAmount * mix(1.0, 0.45, smoothstep(0.25, 0.8, l)));
       c *= pow(vec3(ao), vec3(0.92, 1.0, 1.1));
       if (shafts > 0.001) c += vec3(1.0, 0.76, 0.46) * texture2D(tShafts, vUv).r * shafts * 0.3;
       // One-pixel sun glints must not turn into flashing halos.
@@ -195,8 +195,8 @@ const FINISH = {
       color = inset * (LINEAR_SRGB_TO_LINEAR_REC2020 * color);
       color = clamp((log2(max(color, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
       color = agxDefaultContrastApprox(color);
-      color = pow(max(color, 0.0), vec3(1.38));
-      color = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.22), 0.0);
+      color = pow(max(color, 0.0), vec3(1.42));
+      color = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.32), 0.0);
       color = pow(max(outset * color, 0.0), vec3(2.2));
       return clamp(LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0);
     }
@@ -204,7 +204,7 @@ const FINISH = {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       vec2 q = vUv - 0.5;
       c *= 1.0 - vignette * smoothstep(0.12, 0.62, dot(q, q) * 1.35);
-      c = agx(c * toneMappingExposure * 1.75);
+      c = agx(c * toneMappingExposure * 2.05);
       c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
       float g = fract(52.9829189 * fract(dot(gl_FragCoord.xy + time * 57.0, vec2(0.06711056, 0.00583715))));
       gl_FragColor = vec4(c + (g - 0.5) * mix(0.012, 0.018, night), 1.0);

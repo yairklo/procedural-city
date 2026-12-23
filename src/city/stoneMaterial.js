@@ -25,7 +25,7 @@ export function createStoneMaterial(uniforms, floorHeight, { rooms = true } = {}
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0 });
   const atlas = bazaarAtlas();
   mat.addEventListener('dispose', () => atlas?.dispose());
-  mat.customProgramCacheKey = () => `jerusalem-stone-v6-${rooms}`;
+  mat.customProgramCacheKey = () => `jerusalem-stone-v7-${rooms}`;
   const s = sunDirection();
 
   mat.onBeforeCompile = (shader) => {
@@ -277,21 +277,23 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       float count = cityBays(len, cityWindowBay(style, density), 1.9);
       if (count > 0.0) {
       float bay = len / count;
-      float floors = floor((vCityWall.z - 0.35) / FLOOR_H + 0.02);
-      vec2 cell = vec2(w / bay, y / FLOOR_H), id = floor(cell), f = fract(cell) - 0.5;
+      // Storeys count down from the roof, so rows line up around the building on any slope.
+      float under = (vCityWall.z - 0.35 - y) / FLOOR_H, storeyY = y - (1.0 - fract(under)) * FLOOR_H; // floor level of this row
+      float row1 = step(0.0, under) * step(shopWall ? 3.0 : -0.8, storeyY);
+      vec2 id = vec2(floor(w / bay), floor(under)), f = vec2(fract(w / bay), 1.0 - fract(under)) - 0.5;
       vec2 aa = fwidth(vec2(w, y)) + 1e-4;
       float aam = max(aa.x, aa.y);
       vec2 pm = vec2(f.x * bay, (f.y + 0.04) * FLOOR_H);
       float k0 = cityHash(vec3(id.x, floor(len * 3.0), seed * 7.0)), k1 = cityHash(vec3(id, seed + 2.0)), k2 = cityHash(vec3(id, seed + 9.0)), look = cityHash(vec3(seed, 3.0, 9.0));
       float uc = (id.x + 0.5) * bay;
-      bool door = id.y > 0.5 && cityBalcony(style, seed, id.x, uc, len, bay);
+      bool door = storeyY > 2.4 && cityBalcony(style, seed, id.x, uc, len, bay);
       vec2 hs = isOld ? vec2(0.4, 0.68) : isHist ? vec2(0.48, 0.98) : isDown ? vec2(0.72, 0.9) : vec2(look > 0.5 ? 0.78 : 0.6, 0.76);
       if (!isOld && !isHist && !door && k0 > 0.8) hs.x *= 0.58;                    // a bathroom window now and then
       if (door) { hs = vec2(isHist ? 0.6 : 0.95, 1.12); pm.y = (f.y + 0.5) * FLOOR_H - 1.2; }
       hs.x = min(hs.x, bay * 0.5 - 0.3);
       bool arched = isOld || (isHist && look > 0.4);
       float d = cityOpening(pm, hs, arched);
-      float present = step(isOld ? 0.42 : 0.05, isOld ? k2 : k0) * step(0.0, id.y) * step(id.y, floors - 0.5);
+      float present = step(isOld ? 0.42 : 0.05, isOld ? k2 : k0) * row1;
       float opening = (1.0 - smoothstep(-aam, aam, d)) * present;
       float fade = smoothstep(0.1, 0.42, aam);                            // metres per pixel
       float frameW = isOld ? 0.16 : isHist ? 0.17 : 0.1;
@@ -362,7 +364,7 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
           glow *= 1.0 - frame;
           g = 1.0 - frame;
           cityBump = (vec2(k1, k2) - 0.5) * 0.035 * g;                    // panes a hair out of true
-          if (isOld || (id.y < 0.5 && !isDown)) {                         // iron grille at the front
+          if (isOld || (storeyY < 1.5 && !isDown)) {                         // iron grille at the front
             vec2 gr = abs(fract(vec2(pm.x / 0.16, pm.y / 0.3)) - 0.5);
             float iron = max(1.0 - smoothstep(0.05, 0.07 + aam * 6.0, gr.x), 1.0 - smoothstep(0.028, 0.04 + aam * 3.4, gr.y)) * (1.0 - smoothstep(0.02, 0.06, aam));
             col = mix(col, vec3(0.05, 0.045, 0.04), iron); glow *= 1.0 - iron; g *= 1.0 - iron;
@@ -386,7 +388,7 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       if (fade > 0.0) {
         // Far away: the average of glass, blinds and shaded reveals.
         float sharp = 1.0 - smoothstep(0.35, 1.3, aam);
-        float share = (2.0 * hs.x / bay) * (2.0 * hs.y / FLOOR_H) * step(id.y, floors - 0.5);
+        float share = (2.0 * hs.x / bay) * (2.0 * hs.y / FLOOR_H) * row1;
         float c = mix(share, opening, sharp) * fade;
         vec3 avg = mix(vec3(0.085, 0.08, 0.08), roller ? vec3(0.4, 0.36, 0.3) : leafCol, max(closed, drop * 0.8) * sharp + 0.2 * (1.0 - sharp));
         diffuseColor.rgb = mix(diffuseColor.rgb, avg, c);

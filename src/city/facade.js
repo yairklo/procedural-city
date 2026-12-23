@@ -49,21 +49,23 @@ const hash = (...v) => { let h = 2166136261; for (const x of v) { h ^= Math.roun
  *   acs        condenser units beside upper windows (everywhere but the Old City)
  *   pipes      rain pipes at wall ends
  */
-export function wallDetails(buildings) {
+export function wallDetails(buildings, terrain = null) {
   const balconies = [], stone = [], acs = [], pipes = [];
   for (const b of buildings) {
     if (b.kind !== 'building' || b.facade[1] < 0.5 || b.heightAboveGround < 6) continue;
     const style = Math.floor(b.facade[2] / 2 + 0.01), seed = Math.fround(b.facade[0]);
     if (style === 1) continue;
     const solid = style === 0 && fract(seed * 5.3) < 0.7;
-    const floors = Math.floor((b.height - b.facade[3] - 0.35) / FLOOR);
+    const shops = b.facade[2] % 2 === 1;
     for (const w of walls(b, 1.9)) {
       const { count, bay } = windowBays(w.len, style, b.facade[1]);
       const ry = Math.atan2(w.nx, w.nz);
       for (let k = 0; k < count; k++) {
         const u = (k + 0.5) * bay, column = balconyColumn(style, seed, k, u, w.len, bay);
-        for (let f = 1; f < floors; f++) {
-          const y = b.facade[3] + f * FLOOR;
+        const street = Math.max(b.facade[3], terrain?.heightAt(w.x + w.tx * u + w.nx, w.z + w.tz * u + w.nz) ?? -Infinity);
+        for (let f = 0; ; f++) { // storeys count down from the roof, as in the shader
+          const y = b.height - 0.35 - (f + 1) * FLOOR;
+          if (y - street < (shops ? 3.0 : 2.4)) break;
           if (column) (solid ? stone : balconies).push({ x: w.x + w.tx * u, y: y + 0.02, z: w.z + w.tz * u, ry, sx: 1, sy: 1, sz: 1, color: solid ? b.color : 0xffffff });
           else if (hash(seed, w.x, k, f, 3) < 0.13) {
             const a = u + (hash(seed, k, f) < 0.5 ? -1 : 1) * Math.min(1.35, bay / 2 - 0.45);
