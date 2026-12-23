@@ -1,0 +1,97 @@
+{
+ "01": {
+  "shot": "04-etz-haim.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "02": {
+  "shot": "13-sun-backlit.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "03": {
+  "shot": "15-player-close.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "04": {
+  "shot": "16-jaffa-night.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "05": {
+  "shot": "10-rooftops-oldcity.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "06": {
+  "shot": "11-aerial-city.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "07": {
+  "shot": "18-market-night.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "08": {
+  "shot": "12-aerial-oldcity.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "09": {
+  "shot": "06-jaffa-gate-walls.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "10": {
+  "shot": "07-western-wall.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "11": {
+  "shot": "01-jaffa-street.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "12": {
+  "shot": "17-aerial-night.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "13": {
+  "shot": "08-katamon-homes.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "14": {
+  "shot": "05-old-city-alley.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "15": {
+  "shot": "02-jaffa-west.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "16": {
+  "shot": "14-player-jaffa.jpg",
+  "left": "after",
+  "right": "before"
+ },
+ "17": {
+  "shot": "03-mahane-yehuda.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "18": {
+  "shot": "19-road-kings.jpg",
+  "left": "before",
+  "right": "after"
+ },
+ "19": {
+  "shot": "09-rooftops-centre.jpg",
+  "left": "after",
+  "right": "before"
+ }
+}

@@ -37,10 +37,12 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
   };
 
   // --- Skyline ring ---------------------------------------------------------------------
-  const ringGeo = new THREE.CylinderGeometry(radius, radius, 160, 512, 1, true).translate(0, 50, 0);
+  // Reaches far down: from the air its lower part is the hazy land in front of the ridge.
+  const ringGeo = new THREE.CylinderGeometry(radius, radius, 1000, 512, 1, true).translate(0, -340, 0);
   const ringMat = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
+    depthWrite: false, // at infinity: contact shading (GTAO) reads noise from depths this far
     vertexShader: /* glsl */ `
       varying vec3 vLocal;
       void main() {
@@ -64,8 +66,11 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
         float col = floor(s / 16.0);
         float hb = sHash(vec2(col, 1.0));
         float top = hill + 9.0 + 16.0 * hb + step(0.985, sHash(vec2(col, 2.0))) * 45.0;
-        if (y > top) discard;
-        bool building = y > hill;
+        // A second, higher ridge far behind the first.
+        float far = 34.0 + 46.0 * sNoise(s / 1500.0 + 9.0) + 16.0 * sNoise(s / 420.0 + 5.0) + 2.5 * sNoise(s / 45.0);
+        if (y > max(top, far)) discard;
+        bool behind = y > top;
+        bool building = y > hill && !behind;
 
         // Windows: 3.2 m floors, 3.5 m bays, ~7% lit; fade to their average when sub-pixel.
         vec2 cell = vec2(s / 3.5, (y - hill) / 3.2);
@@ -78,13 +83,29 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
 
         // Street lights along the slopes below the rooftops.
         float streets = exp(-max(y - hill, 0.0) / 10.0) * (building ? 0.35 : 0.5);
-        streets *= 0.6 + 0.4 * sNoise(s / 40.0);
+        streets *= (0.6 + 0.4 * sNoise(s / 40.0)) * exp(min(y - hill, 0.0) / 45.0) * (behind ? 0.12 : 1.0);
 
         vec3 dayStone = building ? vec3(0.62, 0.56, 0.47) * mix(0.85, 1.05, hb) : vec3(0.42, 0.4, 0.3);
         // Haze like everywhere else (atmosphere.js): gold toward the sun.
         float s1 = max(dot(normalize(vec3(vLocal.x, 60.0, vLocal.z)), uSun), 0.0);
         vec3 haze = mix(uFogColor, uSunHaze, min(0.32 * pow(s1, 3.0) + 0.68 * pow(s1, 14.0), 0.92));
-        vec3 day = mix(dayStone, haze, 0.8);
+        vec3 day = mix(dayStone, haze, behind ? 0.95 : 0.8);
+        // From the air: nearer ridges step down in front of it, each a little clearer, with villages on them.
+        float lamps = 0.0;
+        for (int i = 1; i < 6; i++) {
+          float k = float(i), wide = 760.0 - 70.0 * k;
+          float crest = hill - 6.0 - 30.0 * pow(k, 1.35) + (16.0 + 9.0 * k) * (sNoise(s / wide + k * 17.0) - 0.5) + 5.0 * sNoise(s / 130.0 + k * 5.0);
+          if (y > crest) break;
+          vec2 plot = vec2(s / (13.0 + k), (y + 3.0 * sNoise(s / 60.0)) / 5.5);
+          float village = smoothstep(0.46, 0.66, sNoise(s / 330.0 + k * 31.0)) * smoothstep(-70.0, -4.0, y - crest);
+          float house = step(0.5, sHash(floor(plot) + k)) * village * (1.0 - 0.6 * smoothstep(0.4, 1.2, max(fwidth(plot.x), fwidth(plot.y))));
+          vec3 land = mix(vec3(0.3, 0.27, 0.19), vec3(0.2, 0.22, 0.15), sNoise(s / 210.0 + k * 3.0));
+          land = mix(land, vec3(0.6, 0.54, 0.44), house * 0.55);
+          land *= 0.82 + 0.3 * smoothstep(-60.0, 0.0, y - crest);
+          day = mix(land, haze * vec3(1.04, 1.0, 0.93), 0.72 - 0.07 * k);
+          lamps = house * step(0.9, sHash(floor(plot) + k + 4.0));
+        }
+        windows = max(windows, lamps * 0.35);
         vec3 night = vec3(0.012, 0.012, 0.018)
           + windows * vec3(1.0, 0.62, 0.3) * 1.3
           + streets * vec3(0.9, 0.45, 0.16) * 0.35;
@@ -95,13 +116,15 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
   ring.name = 'DistantCity';
   ring.position.copy(center);
   ring.frustumCulled = false;
+  ring.renderOrder = 1001; // after the sky, whose depth is too close to the ring's to tell apart
   scene.add(ring);
 
+  let base = 0;
   return {
     uniforms,
     /** Puts the skyline's base at the surrounding terrain level. */
     setBaseHeight(y) {
-      ring.position.y = center.y + y;
+      base = ring.position.y = center.y + y;
     },
     setNight(t) {
       uniforms.uNight.value = t;
@@ -110,6 +133,8 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
       if (followCamera) {
         ring.position.x = camera.position.x;
         ring.position.z = camera.position.z;
+        // It stands in for hills much farther off, so it keeps to the horizon when the camera climbs.
+        ring.position.y = Math.max(base, camera.position.y - 34);
       }
     },
     dispose() {

@@ -166,7 +166,7 @@ const MIX = {
       // light that remains in a stone corner has bounced more often and is warmer.
       float ao = mix(1.0, max(texture2D(tAO, vUv).r, 0.3), aoAmount * mix(1.0, 0.45, smoothstep(0.25, 0.8, l)));
       c *= pow(vec3(ao), vec3(0.92, 1.0, 1.1));
-      if (shafts > 0.001) c += vec3(1.0, 0.76, 0.46) * texture2D(tShafts, vUv).r * shafts * 0.3;
+      if (shafts > 0.001) c += vec3(1.0, 0.76, 0.46) * texture2D(tShafts, vUv).r * shafts * 0.13;
       // One-pixel sun glints must not turn into flashing halos.
       l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       if (l > limit) c *= (limit + log(1.0 + l - limit)) / l;

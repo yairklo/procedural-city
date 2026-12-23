@@ -19,10 +19,10 @@ export const SKY = Object.freeze({
   zenith: [0.038, 0.12, 0.36],
   mid: [0.12, 0.26, 0.52],
   horizon: [0.52, 0.57, 0.62],
-  sunHaze: [1.25, 0.86, 0.5],
-  hazeDay: [0.4, 0.46, 0.53],
+  sunHaze: [0.98, 0.7, 0.43],
+  hazeDay: [0.36, 0.43, 0.53],
   hazeNight: [0.012, 0.016, 0.03],
-  ground: [0.34, 0.27, 0.19], // sunlit stone and paving seen from above: the warm bounce
+  ground: [0.27, 0.22, 0.165], // sunlit stone and paving seen from above: the warm bounce
 });
 
 export function installHaze(sunDir) {
@@ -43,10 +43,14 @@ export function installHaze(sunDir) {
     float k = d.y * dist / 260.0;
     float fall = abs(k) < 1e-3 ? 1.0 : (1.0 - exp(-k)) / k;
     float low = exp(-max(cameraPosition.y, 0.0) / 260.0);
-    float amount = 1.0 - exp(-fogNear * dist * low * clamp(fall, 0.0, 6.0));
+    // The nearest few hundred metres stay clear: air shows between layers of the city, not on the street.
+    float deep = dist * dist / (dist + 420.0);
+    float amount = 1.0 - exp(-fogNear * deep * low * clamp(fall, 0.0, 6.0));
     float s = max(dot(normalize(vec3(d.x, d.y * 0.6, d.z)), ${sun}), 0.0);
     float glow = (0.32 * pow(s, 3.0) + 0.68 * pow(s, 14.0)) * fogFar;
-    vec3 col = mix(fogColor, ${v3(SKY.sunHaze)}, min(glow, 0.92) * step(1e-4, fogFar));
+    // Thin air scatters blue, thick air goes pale: this is what separates one ridge from the next.
+    vec3 air = fogColor * mix(vec3(0.7, 0.93, 1.28), vec3(1.0), smoothstep(0.1, 0.75, amount));
+    vec3 col = mix(air, ${v3(SKY.sunHaze)}, min(glow, 0.92) * step(1e-4, fogFar));
     return vec4(col, amount);
   }
 #endif`;
@@ -166,10 +170,10 @@ export function createEnvironment(renderer, sunDir) {
         // What reaches a street is less blue than the sky itself: it has crossed haze and cloud
         // and most of it arrives past sunlit walls.
         vec3 sky = daySky(d);
-        sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.1, 1.0, 0.9), 0.62);
+        sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.98, 1.0, 1.05), 0.62) * 0.86;
         // City around the horizon: warm walls up to ~14 degrees, brighter where they face the sun.
         float faces = 0.5 - 0.5 * dot(normalize(d.xz + 1e-5), normalize(SUN.xz));
-        vec3 walls = mix(vec3(0.17, 0.145, 0.115), vec3(0.6, 0.48, 0.34), faces * faces);
+        vec3 walls = mix(vec3(0.12, 0.11, 0.1), vec3(0.54, 0.44, 0.33), faces * faces);
         vec3 c = mix(walls, sky, smoothstep(0.12, 0.5, d.y));
         c = mix(${v3(SKY.ground)}, c, smoothstep(-0.12, 0.02, d.y));
         gl_FragColor = vec4(c, 1.0);

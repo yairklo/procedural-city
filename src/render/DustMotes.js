@@ -56,7 +56,7 @@ export class DustMotes {
           vec3 view = normalize(world - cameraPosition);
           vForward = pow(max(dot(view, uSun), 0.0), 6.0);
           vAlpha = edge * near * (0.35 + 0.65 * fract(aSeed * 7.13));
-          gl_PointSize = clamp(uPixel * (0.035 + 0.03 * aSeed) / max(dist, 0.1) * 900.0, 1.0, 6.0 * uPixel);
+          gl_PointSize = clamp(uPixel * (0.02 + 0.02 * aSeed) / max(dist, 0.1) * 900.0, 1.0, 3.5 * uPixel);
         }`,
       fragmentShader: /* glsl */ `
         uniform float uNight;
@@ -67,7 +67,7 @@ export class DustMotes {
           float soft = 1.0 - smoothstep(0.2, 0.5, r);
           // Daylight: warm specks, much brighter toward the sun. Night: barely there.
           float day = 1.0 - uNight;
-          float lum = (0.05 + 0.9 * vForward) * day + 0.025 * uNight;
+          float lum = (0.006 + 0.22 * vForward) * day + 0.025 * uNight;
           gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * lum * soft * vAlpha, 1.0);
         }`,
     });
