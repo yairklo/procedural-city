@@ -23,6 +23,14 @@ export const LOD = {
   cafe: { near: 0, far: 190 },
   lamp: { near: 0, far: 260 },
   bench: { near: 0, far: 170 },
+  manhole: { near: 0, far: 70 },
+  gully: { near: 0, far: 60 },
+  wheelieBin: { near: 0, far: 160 },
+  shelter: { near: 0, far: 260 },
+  noParking: { near: 0, far: 120 },
+  crossingSign: { near: 0, far: 140 },
+  cabinet: { near: 0, far: 130 },
+  litterBin: { near: 0, far: 110 },
   bollard: { near: 0, far: 130 },
 };
 

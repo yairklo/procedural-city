@@ -30,6 +30,7 @@ import {
 } from './footprint.js';
 import { parapet, shopBays, wallDetails } from './facade.js';
 import { createStoneMaterial } from './stoneMaterial.js';
+import { streetFurniture, streetModels } from './StreetKit.js';
 import { LOD, LodBatch } from './instanceLod.js';
 import { GLSL_BEVEL, GLSL_COMMON } from './glsl.js';
 import { roofFurniture, roofModels } from './RoofKit.js';
@@ -472,6 +473,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
   const landscape = gardenPlan({buildings,parks,terrain,collision,rng:rng.fork('gardens'),
     roadsAt:(x,z)=>findRoadsAt({roads,roadGrid},x,z)});
   const street = generateStreetProps({ roads, parks, osmTrees: trees, terrain, rng: rng.fork('street'), collision });
+  street.kit = streetFurniture({ roads, terrain, rng: rng.fork('street-kit'), collision });
   // Fabric awnings over street-facing shopfronts.
   street.awnings = generateAwnings({ buildings, roadsAt: (x, z) => findRoadsAt({ roads, roadGrid }, x, z), ground: terrain.heightAt, rng: rng.fork('awnings') });
 
@@ -1644,7 +1646,7 @@ float surfRough = 0.0;
   // Smoother binder-rich patches and polished wheel paths (broad areas only: single sub-pixel
   // grains catching the sun made fireflies that bloom turned into flashes).
   float sealed = smoothstep(0.55, 0.8, cityFbm(p * 0.35 + 9.0));
-  surfRough = -0.1 * mottle - 0.22 * sealed;
+  surfRough = -0.04 * mottle - 0.1 * sealed;
 #elif defined(SURF_CURB)
   float seg = fract((p.x + p.y) / 0.9);
   float joint = 1.0 - smoothstep(0.0, 0.03 + fwidth((p.x + p.y) / 0.9), min(seg, 1.0 - seg));
@@ -1719,6 +1721,7 @@ export function createCityMaterials(uniforms, options = {}) {
   const geometries = {
     ...Object.fromEntries(Object.entries(gardenModels).map(([name,build])=>[name,build()])),
     ...Object.fromEntries(Object.entries(roofModels).map(([name, build]) => [name, build()])),
+    ...Object.fromEntries(Object.entries(streetModels).map(([name, build]) => [name, build()])),
     ...createStreetPropGeometries(),
     cafe: cafeGeometry(),
     balcony: balconyGeometry(),
@@ -1792,6 +1795,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       mesh('Curbs', 'curb', drapeSolid(merged, terrain, 0.04, 6), false, true);
       merged.dispose();
     }
+    for (const [x0, z0, x1, z1] of (level === 'near' && chunk.street?.kit?.crossings) || []) geos.marking.push(ribbonGeometry([x0, z0, x1, z1], 0.27, 0));
     layer('Roads', geos.asphalt, 'asphalt', 0.06);
     if (level === 'near') layer('Markings', geos.marking, 'marking', 0.08);
   }
@@ -1840,6 +1844,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     const st = chunk.street;
     if (st) {
       const item = (p, color = 0xffffff) => ({ x: p.x, y: p.y, z: p.z, sx: p.s, sy: p.s, sz: p.s, ry: p.ry, color });
+      for (const [key, items] of Object.entries(st.kit?.items ?? {})) inst(key, 'trim', key, items, { detail: true, cast: key !== 'manhole' && key !== 'gully' });
       inst('Cafes','trim','cafe',(st.cafes??[]).map(p=>item(p)),{detail:true});
       inst('Lanterns', 'props', 'lamp', st.lamps.map((l) => item(l)), { detail: true });
       inst('Benches', 'props', 'bench', st.benches.map((b) => item(b)), { detail: true });
