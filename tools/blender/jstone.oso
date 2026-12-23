@@ -1,6 +1,6 @@
 OpenShadingLanguage 1.00
 # Compiled by oslc 1.14.4.0dev
-# options: -o C:\Users\yairk\AppData\Local\Temp\tmpuhf5mlma.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
+# options: -o C:\Users\yairk\AppData\Local\Temp\tmpkte9hwwq.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
 shader jstone
 param	vector	UV	0 0 0		%read{0,1} %write{2147483647,-1}
 param	vector	Tint	1 1 1		%read{1230,1230} %write{2147483647,-1}
