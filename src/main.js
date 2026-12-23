@@ -247,10 +247,13 @@ async function loadWorld() {
     manifest, dem, legacy, loadTile: (file) => getJson(`${DATA}tiles/${file}`), backend,
     // Buildings the landmark models replace are not generated from the map data.
     // Inside the Old City, buildings without a mapped height are low-rise (2-3 storeys).
-    options: { ...quality.world, ...(landmarks || hinnom || sites ? { city: {
-      excludeBuildings: [...(landmarks?.replaces ?? []), ...(hinnom?.replaces ?? []), ...(sites?.replaces ?? [])],
-      lowRiseAreas: [...(landmarks ? lowRiseAreas(landmarks) : []), ...(hinnom?.lowRise ?? []), ...(sites?.lowRise ?? [])],
-    } } : {}) },
+    options: { ...quality.world, city: {
+      rooms: Boolean(quality.rooms),
+      ...(landmarks || hinnom || sites ? {
+        excludeBuildings: [...(landmarks?.replaces ?? []), ...(hinnom?.replaces ?? []), ...(sites?.replaces ?? [])],
+        lowRiseAreas: [...(landmarks ? lowRiseAreas(landmarks) : []), ...(hinnom?.lowRise ?? []), ...(sites?.lowRise ?? [])],
+      } : {}),
+    } },
   });
   scene.add(world.group);
   if (landmarks) {
@@ -267,7 +270,7 @@ async function loadWorld() {
     try {
       hinnomLayer = buildHinnom(hinnom, {
         projection: world.projection, terrain: world.terrain, collision: world.collision, uniforms: world.uniforms,
-        props: { material: world.materials.props, olive: world.materials.geometries.olive, cypress: world.materials.geometries.cypress },
+        props: { material: world.materials.props, olive: world.materials.geometries.olive, oliveFar: world.materials.geometries.oliveFar, cypress: world.materials.geometries.cypress, cypressFar: world.materials.geometries.cypressFar },
         show: landmarkLayer?.show, // same night-lighting clock and festival switch as the Old City
       });
       lighting.setupMaterial(hinnomLayer.material);
@@ -285,7 +288,7 @@ async function loadWorld() {
       sitesLayer = buildSites(sites, {
         projection: world.projection, terrain: world.terrain, collision: world.collision, uniforms: world.uniforms, landmarks,
         show: landmarkLayer?.show, // the Old City's night-lighting clock
-        props: { material: mats.props, olive: mats.geometries.olive, cypress: mats.geometries.cypress, awningGeometry: mats.geometries.awning, awningStriped: mats.awningStriped, awningSolid: mats.awningSolid },
+        props: { material: mats.props, olive: mats.geometries.olive, oliveFar: mats.geometries.oliveFar, cypress: mats.geometries.cypress, cypressFar: mats.geometries.cypressFar, awningGeometry: mats.geometries.awning, awningStriped: mats.awningStriped, awningSolid: mats.awningSolid },
       });
       lighting.setupMaterial(sitesLayer.material);
       lighting.setupMaterial(sitesLayer.goodsMaterial);
@@ -300,7 +303,7 @@ async function loadWorld() {
   lighting.setupMaterial(world.groundMaterial);
   lighting.setupMaterial(world.outerMaterial);
   for (const m of world.materials.list) lighting.setupMaterial(m);
-  world.onChunkBuilt = (group) => group.traverse((o) => o.userData.detail && lighting.nearShadowsOnly(o));
+  world.onChunkBuilt = (group) => group.traverse((o) => o.userData.detail && lighting.nearShadowsOnly(o, o.userData.shadowCascades));
   surroundings.setBaseHeight(world.terrain.meanEdge);
   world.setNight(night);
 
@@ -502,17 +505,18 @@ renderer.setAnimationLoop(() => {
     if (freeCam.enabled) freeCam.update(dt, held);
     else if (!benchFrame) playerCamera.update(dt, snap);
   }
-  lighting.update();
+  lighting.update(world?.version ?? -1);
   surroundings.update(camera);
   if (world && player) {
     world.update(flying ? camera.position : player.position);
     world.updateCamera(camera);
     sitesLayer?.update(camera.position);
+    hinnomLayer?.update?.(camera.position);
     updateStreetLife(dt, snap);
     updateMinimap(snap, flying);
   }
   dust.update(camera, timer.elapsedTime, renderer.getPixelRatio());
-  landmarkLayer?.update?.(timer.elapsedTime); // Chords Bridge light show, festival projections
+  landmarkLayer?.update?.(timer.elapsedTime, camera.position); // Chords Bridge light show, festival projections
   renderer.info.reset();
   post.render(dt);
   if (!capture && !bench) adaptive.update(rawDt);

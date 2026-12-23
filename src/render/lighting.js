@@ -2,7 +2,7 @@
 //
 // - Low warm sun from the west-south-west with Cascaded Shadow Maps: crisp shadows next to the
 //   camera, softer (lower texel density) with distance, out to the quality level's `shadowFar`. Far cascades are
-//   redrawn less often than near ones.
+//   redrawn less often than near ones and skip small detail props via per-cascade layer filtering.
 // - Sky, haze and image-based ambient light from one model (atmosphere.js). The ambient light
 //   includes the warm bounce from sunlit stone, so shadows stay neutral instead of blue.
 // - A day <-> night blend (N key in the demo).
@@ -56,30 +56,82 @@ export function createLighting({ renderer, scene, camera, quality }) {
     shadowBias: -0.00015,
   });
   csm.fade = true;
-  for (const light of csm.lights) {
+  const farSize = quality.farShadowMap ?? quality.shadowMap;
+  csm.lights.forEach((light, i) => {
     light.color.copy(LOOK.day.sun);
     light.shadow.normalBias = 0.35;
-  }
+    if (i >= 2 && farSize < quality.shadowMap) {
+      light.shadow.mapSize.set(farSize, farSize);
+    }
+  });
+
+  // Per-cascade shadow filtering with zero draw-call overhead:
+  //   layer 0: buildings & landmarks (all cascades)
+  //   layer 1: tiny props & close residents (cascade 0 only)
+  //   layer 2: medium props, trees, traffic & light residents (cascades 0 & 1)
+  // The main camera enables layers 0..2; during shadowMap.render each cascade narrows the active
+  // camera's layer mask before WebGLShadowMap traverses the scene, skipping excluded meshes completely.
+  camera.layers.enable(1);
+  camera.layers.enable(2);
+  let shadowRenderCamera = camera;
+  const origShadowRender = renderer.shadowMap.render.bind(renderer.shadowMap);
+  renderer.shadowMap.render = (lights, s, cam) => {
+    const saved = cam.layers.mask;
+    shadowRenderCamera = cam;
+    try {
+      origShadowRender(lights, s, cam);
+    } finally {
+      cam.layers.mask = saved;
+      shadowRenderCamera = camera;
+    }
+  };
+  csm.lights.forEach((light, i) => {
+    const origUpdateMatrices = light.shadow.updateMatrices.bind(light.shadow);
+    light.shadow.updateMatrices = (l, vp) => {
+      shadowRenderCamera.layers.mask = 1 | (i < 1 ? 2 : 0) | (i < 2 ? 4 : 0);
+      origUpdateMatrices(l, vp);
+    };
+  });
 
   csm.updateFrustums();
 
   scene.fog = new THREE.Fog(LOOK.day.fog.clone(), LOOK.day.haze, LOOK.day.glow);
 
-  // Shadow refresh: the two near cascades every frame; the far ones in turn, or at once when the
-  // view has moved enough for a stale cascade to show.
-  const lastView = csm.lights.map(() => ({ p: new THREE.Vector3(Infinity, 0, 0), q: new THREE.Quaternion(), frame: -1e9 }));
+  // Shadow refresh: the two near cascades every frame; the far ones only contain static buildings
+  // and landmarks, so they skip redraws when the camera and loaded chunks are unchanged, and stagger
+  // updates during motion so far cascades rarely redraw on the same frame.
+  const lastView = csm.lights.map(() => ({
+    p: new THREE.Vector3(Infinity, 0, 0),
+    q: new THREE.Quaternion(),
+    frame: -1e9,
+    version: -1,
+  }));
   let frame = 0;
-  const refreshShadows = () => {
+  const refreshShadows = (worldVersion = -1) => {
     frame++;
+    let farUpdatedThisFrame = false;
     csm.lights.forEach((light, i) => {
       if (i < 2) return;
-      const v = lastView[i], every = i === 2 ? 3 : 6;
-      const turned = 1 - Math.abs(v.q.dot(camera.quaternion)) > 4e-4; // about 3 degrees
-      const moved = v.p.distanceToSquared(camera.position) > (i === 2 ? 4 : 64);
-      const due = turned || moved || frame - v.frame >= every;
+      const v = lastView[i];
+      const every = i === 2 ? 4 : 8;
+      const dist2 = v.p.distanceToSquared(camera.position);
+      const qDelta = 1 - Math.abs(v.q.dot(camera.quaternion));
+      const jumped = dist2 > 2500 || v.frame < 0; // teleport or initial frame
+      const worldChanged = worldVersion !== v.version;
+      const turned = qDelta > (i === 2 ? 3e-3 : 6e-3); // ~9 deg / ~12.5 deg
+      const moved = dist2 > (i === 2 ? 36 : 144); // 6 m / 12 m
+      const drifted = (dist2 > 0.25 || qDelta > 2e-5) && frame - v.frame >= every;
+      const want = jumped || worldChanged || turned || moved || drifted;
+      const due = want && (!farUpdatedThisFrame || jumped);
       light.shadow.autoUpdate = false;
       light.shadow.needsUpdate = due;
-      if (due) { v.p.copy(camera.position); v.q.copy(camera.quaternion); v.frame = frame; }
+      if (due) {
+        farUpdatedThisFrame = true;
+        v.p.copy(camera.position);
+        v.q.copy(camera.quaternion);
+        v.frame = frame;
+        v.version = worldVersion;
+      }
     });
   };
 
@@ -107,26 +159,11 @@ export function createLighting({ renderer, scene, camera, quality }) {
     },
 
     /**
-     * Small props (an InstancedMesh) cast shadows only in the `cascades` nearest cascades,
-     * where their shadows are big enough to see. In the others the instance count is set to
-     * 0 for that one shadow draw. (Layers can't do this: three.js tests shadow casters
-     * against the main camera's layers, not the cascade's.)
+     * Small props cast shadows only in the `cascades` nearest cascades, where their shadows are
+     * big enough to see. Uses layer filtering so skipped meshes issue zero draw calls.
      */
     nearShadowsOnly(mesh, cascades = 2) {
-      const near = new Set(csm.lights.slice(0, cascades).map((l) => l.shadow.camera));
-      let saved = -1;
-      mesh.onBeforeShadow = (r, obj, cam, shadowCamera) => {
-        if (!near.has(shadowCamera)) {
-          saved = obj.count;
-          obj.count = 0;
-        }
-      };
-      mesh.onAfterShadow = (r, obj) => {
-        if (saved >= 0) {
-          obj.count = saved;
-          saved = -1;
-        }
-      };
+      mesh.layers.set(cascades <= 1 ? 1 : 2);
     },
 
     releaseMaterial(material) {
@@ -152,10 +189,10 @@ export function createLighting({ renderer, scene, camera, quality }) {
     },
 
     /** Call once per frame after the camera moved. */
-    update() {
+    update(worldVersion = -1) {
       skyUniforms.uSkyTime.value = performance.now() / 1000;
       csm.update();
-      refreshShadows();
+      refreshShadows(worldVersion);
     },
 
     onResize() {

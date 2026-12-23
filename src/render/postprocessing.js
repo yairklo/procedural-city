@@ -27,7 +27,7 @@ export function createPostProcessing(renderer, scene, camera, { quality, sunDire
     gtao.setGBuffer(sceneRT.depthTexture, undefined); // normals come from the depth
     gtao.output = GTAOPass.OUTPUT.Off; // we mix it ourselves
     gtao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.2, thickness: 1.4, distanceFallOff: 0.9, scale: 1.0, samples: quality.ao.samples, screenSpaceRadius: false });
-    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: quality.ao.pdSamples ?? 12 });
   }
 
   // Light shafts -----------------------------------------------------------------------------
@@ -46,7 +46,11 @@ export function createPostProcessing(renderer, scene, camera, { quality, sunDire
       shafts: { value: 0 }, limit: { value: 6 }, aoAmount: { value: 1 },
     },
   }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), BLOOM.day.strength, BLOOM.day.radius, BLOOM.day.threshold);
+  const bloomScale = quality.bloomScale ?? 0.5;
+  const bloom = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, Math.round(size.x * bloomScale)), Math.max(1, Math.round(size.y * bloomScale))),
+    BLOOM.day.strength, BLOOM.day.radius, BLOOM.day.threshold,
+  );
   const finish = new FullScreenQuad(new THREE.RawShaderMaterial({
     ...FINISH,
     uniforms: { tDiffuse: { value: mixRT.texture }, toneMappingExposure: { value: 1 }, time: { value: 0 }, night: { value: 0 }, vignette: { value: 0.2 } },
@@ -101,7 +105,7 @@ export function createPostProcessing(renderer, scene, camera, { quality, sunDire
       const k = quality.ao?.scale ?? 1;
       gtao?.setSize(Math.max(1, Math.round(size.x * k)), Math.max(1, Math.round(size.y * k)));
       shaftRT?.setSize(Math.max(1, size.x >> 2), Math.max(1, size.y >> 2));
-      bloom.setSize(size.x / 2, size.y / 2);
+      bloom.setSize(Math.max(1, Math.round(size.x * bloomScale)), Math.max(1, Math.round(size.y * bloomScale)));
     },
     setNight(t) {
       night = t;

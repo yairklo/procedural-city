@@ -804,6 +804,8 @@ export function buildLandmarks(data, { projection, terrain, collision, uniforms 
     stats.triangles += tris * (obj.isInstancedMesh ? obj.count : 1);
   };
   if (data.olives || data.scopus) stats.hills = buildHills(data, { project, at, ground, addBox, addFootprint, quadBox, finish, addObject, material });
+  const cemetery = group.getObjectByName('Landmark(OliveCemetery)');
+  cemetery?.computeBoundingBox();
 
   return {
     group,
@@ -814,8 +816,9 @@ export function buildLandmarks(data, { projection, terrain, collision, uniforms 
     /** The show uniforms (time, festival), for other landmark layers to share. */
     show,
     /** Per frame: drives the Chords Bridge light show and the festival projections. */
-    update(time) {
+    update(time, cameraPosition = null) {
       show.uLmTime.value = time;
+      if (cemetery && cameraPosition) cemetery.visible = cemetery.boundingBox.distanceToPoint(cameraPosition) < 1400;
     },
     /** Festival lighting (L key): the walls become a projection screen. */
     setFestival(on) {

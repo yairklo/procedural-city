@@ -7,21 +7,21 @@
 export const QUALITY = Object.freeze({
   performance: Object.freeze({
     name: 'performance', pixelRatio: 1, minScale: 0.6, targetMs: 30, samples: 2,
-    cascades: 3, shadowMap: 1024, shadowFar: 260,
-    ao: null, bloom: true, shafts: 0, rooms: 0,
-    world: { nearDistance: 260, mediumDistance: 800, propDrawDistance: 170 },
+    cascades: 3, shadowMap: 1024, farShadowMap: 512, shadowFar: 280,
+    ao: null, bloom: true, bloomScale: 0.25, shafts: 0, rooms: 0,
+    world: { nearDistance: 260, mediumDistance: 760, propDrawDistance: 165 },
   }),
   high: Object.freeze({
     name: 'high', pixelRatio: 1.5, minScale: 0.7, targetMs: 16.6, samples: 4,
-    cascades: 4, shadowMap: 2048, shadowFar: 600,
-    ao: { scale: 0.5, samples: 12 }, bloom: true, shafts: 20, rooms: 1,
-    world: { nearDistance: 420, mediumDistance: 1200, propDrawDistance: 320 },
+    cascades: 4, shadowMap: 2048, farShadowMap: 1024, shadowFar: 600,
+    ao: { scale: 0.5, samples: 8, pdSamples: 8 }, bloom: true, bloomScale: 0.25, shafts: 16, rooms: 1,
+    world: { nearDistance: 340, mediumDistance: 1100, propDrawDistance: 270 },
   }),
   ultra: Object.freeze({
     name: 'ultra', pixelRatio: 2, minScale: 1, targetMs: 0, samples: 4,
-    cascades: 4, shadowMap: 4096, shadowFar: 900,
-    ao: { scale: 1, samples: 20 }, bloom: true, shafts: 40, rooms: 1,
-    world: { nearDistance: 600, mediumDistance: 1600, propDrawDistance: 520 },
+    cascades: 4, shadowMap: 3072, farShadowMap: 1536, shadowFar: 900,
+    ao: { scale: 0.75, samples: 16, pdSamples: 12 }, bloom: true, bloomScale: 0.5, shafts: 32, rooms: 1,
+    world: { nearDistance: 500, mediumDistance: 1450, propDrawDistance: 440 },
   }),
 });
 
