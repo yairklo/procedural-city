@@ -7,6 +7,7 @@ State: 2026-12-23. Integration branch: `graphics/cinematic-overhaul`. Read STATU
 - Do not merge to `main`, do not change `city-polish`, publish nothing, spend nothing without the owner's approval.
 - The clone `../procedural-city` holds the owner's uncommitted changes: do not touch it.
 - Keep map, movement, flight, collisions, day/night, controls, people, traffic, landmarks and streaming working.
+- Work in your own clone or worktree, never in a folder where another agent is working, and use another port than 5198 and 5199.
 - One branch per task, cut from `graphics/cinematic-overhaul`. `npm test` must pass before a commit.
 - Do not raise a test's limit to make it pass (the Old City mesh is close to its 900,000-triangle budget).
 - Judge by looking at captures, not by reading code. Report what was not checked.
