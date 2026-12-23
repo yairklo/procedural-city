@@ -2136,27 +2136,32 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       });
       parts.push({ type: 'instances', name, material, geometry, count: items.length, matrices, colors, cast, receive, detail });
     };
-    inst('Balconies','trim','balcony',balconies(source),{detail:true});
+    inst('Balconies','props','balcony',balconies(source),{detail:true});
     for(const [key,items] of Object.entries(chunk.landscape?.items??{})){
-      inst(key,'trim',key,items,{detail:true,cast:key!=='grasses'});
+      inst(key,'props',key,items,{detail:true,cast:key!=='grasses'});
     }
     const fittings = wallFittings(source, terrain);
     inst('Archways', 'trim', 'arch', fittings.arches, {detail:true});
-    inst('Brackets', 'ac', 'box', fittings.metal, {detail:true});
-    inst('LanternGlass', 'lanternGlass', 'box', fittings.panes, {detail:true,cast:false});
-    inst('WindowBoxes', 'crown', 'crown', fittings.foliage, {detail:true,cast:false});
+    // Wall lanterns and window boxes: one model each instead of 14-16 boxes and spheres. Their
+    // anchors are the lantern glass and the terracotta trough of wallFittings().
+    const whole = (it) => ({ ...it, sx: 1, sy: 1, sz: 1, color: 0xffffff });
+    const TROUGH = 0x944b32, WALL_METAL = new Set([0xdac7a8, 0x675748, 0x463e36, 0x302e2a]); // copings and rainwater pipes
+    inst('Brackets', 'ac', 'box', fittings.metal.filter((m) => WALL_METAL.has(m.color)), {detail:true});
+    inst('WallLanterns', 'props', 'wallLantern', fittings.panes.map(whole), {detail:true});
+    inst('WindowBoxes', 'props', 'windowBox', fittings.metal.filter((m) => m.color === TROUGH).map(whole), {detail:true});
     const { solar, ac } = chunk.roofProps;
     inst('SolarHeaters', 'solar', 'solar', solar.map((s) => ({ x: s.x, y: s.y, z: s.z, sx: 1, sy: 1, sz: 1, color: 0xffffff })), { detail: true });
     inst('AcUnits', 'ac', 'box', ac.map((a) => ({ x: a.x, y: a.y, z: a.z, sx: a.w, sy: a.h, sz: a.d, ry: a.yaw, color: COLORS.ac })), { detail: true });
     const st = chunk.street;
     if (st) {
       const item = (p, color = 0xffffff) => ({ x: p.x, y: p.y, z: p.z, sx: p.s, sy: p.s, sz: p.s, ry: p.ry, color });
-      inst('Cafes','trim','cafe',(st.cafes??[]).map(p=>item(p)),{detail:true});
+      inst('Cafes','props','cafe',(st.cafes??[]).map(p=>item(p)),{detail:true});
       inst('Lanterns', 'props', 'lamp', st.lamps.map((l) => item(l)), { detail: true });
       inst('Benches', 'props', 'bench', st.benches.map((b) => item(b)), { detail: true });
       inst('Bollards', 'props', 'bollard', st.bollards.map((b) => item(b)), { detail: true });
       inst('Cypresses', 'props', 'cypress', st.trees.filter((t) => t.species === 'cypress').map((t) => item(t)));
-      inst('Olives', 'props', 'olive', st.trees.filter((t) => t.species === 'olive').map((t) => item(t, 0xe8eee0)));
+      inst('Olives', 'props', 'olive', st.trees.filter((t) => t.species === 'olive' && !t.variety).map((t) => item(t)));
+      for (const [name, key] of [['Pines', 'pine'], ['ShadeTrees', 'canopy']]) inst(name, 'props', key, st.trees.filter((t) => t.variety === key).map((t) => item(t)));
       const awning = (a) => ({ x: a.x, y: a.y, z: a.z, sx: a.w, sy: 1, sz: a.d, ry: a.ry, color: a.color });
       inst('AwningsStriped', 'awningStriped', 'awning', (st.awnings ?? []).filter((a) => a.striped).map(awning), { detail: true });
       inst('AwningsSolid', 'awningSolid', 'awning', (st.awnings ?? []).filter((a) => !a.striped).map(awning), { detail: true });
@@ -2164,7 +2169,21 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       inst('LampPools', 'pool', 'pool', st.lamps.map((l) => ({ x: l.x, y: l.y + 0.12, z: l.z, sx: 16, sy: 1, sz: 16, color: 0xffc27a })), { cast: false, receive: false });
     }
   }
+  if (level === 'medium') treeParts(chunk, parts);
   return parts;
+}
+
+/** Trees of a medium-distance cell: the cheap `...Far` models, no shadows. */
+function treeParts(chunk, parts) {
+  const lists = { cypressFar: [], oliveFar: [], pineFar: [], canopyFar: [] };
+  for (const t of chunk.street?.trees ?? []) lists[`${t.variety ?? t.species}Far`].push({ ...t, sx: t.s, sy: t.s, sz: t.s });
+  for (const t of chunk.landscape?.items?.canopy ?? []) lists.canopyFar.push(t);
+  for (const [geometry, items] of Object.entries(lists)) {
+    if (!items.length) continue;
+    const matrices = new Float32Array(items.length * 16);
+    items.forEach((t, i) => _m.compose(_p.set(t.x, t.y, t.z), _q.setFromEuler(_e.set(0, t.ry, 0)), _s.set(t.sx, t.sy, t.sz)).toArray(matrices, i * 16));
+    parts.push({ type: 'instances', name: geometry, material: 'props', geometry, count: items.length, matrices, colors: new Float32Array(items.length * 3).fill(1), cast: false, receive: true, detail: false });
+  }
 }
 
 /** Turns chunk parts into a group of meshes with the shared materials. */
@@ -2191,6 +2210,7 @@ export function assembleChunk(parts, M, name = 'Chunk') {
     }
     obj.name = part.name;
     obj.castShadow = part.cast;
+    if (obj.material.userData.depthMaterial) obj.customDepthMaterial = obj.material.userData.depthMaterial;
     obj.receiveShadow = part.receive;
     group.add(obj);
   }
