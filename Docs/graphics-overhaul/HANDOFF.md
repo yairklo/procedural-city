@@ -42,13 +42,13 @@ The recorder runs on a virtual clock and waits for streaming: its videos show im
 Merging and judging the four art branches, the Rabbi, the Blender experiment and its A-D comparison, light and colour
 grading, the stone shader, and the independent visual review.
 
-## Art branches, not merged
+## Art branches
 
 | Branch | Content | Known at handoff |
 | --- | --- | --- |
-| `graphics/vegetation` | trees, plants, props | conflicts with the lead branch in `src/city/StreetProps.js` (lamp glow: keep 1.9) |
-| `graphics/character` | the Rabbi, gait, tallit cloth | work in progress |
-| `graphics/crowd` | residents, vehicles | work in progress |
+| `graphics/vegetation` | trees, plants, props | MERGED. Weak: large leaves near the camera, solid tree shadows |
+| `graphics/character` | the Rabbi, gait, tallit cloth | MERGED. Weak: coat bulges over a bent knee, tallit bunches after a hard landing, low-poly hands; walking speed has no key |
+| `graphics/crowd` | residents, vehicles | not merged; residents committed, vehicles in progress; merges without conflict |
 | `graphics/blender-experiment` | versions B and C, baked limestone textures | version C near done, comparison not written |
 
 Their worktrees are under `.claude/worktrees/` and may hold uncommitted work: never delete them without checking.
