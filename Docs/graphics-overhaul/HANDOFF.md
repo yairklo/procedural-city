@@ -35,7 +35,8 @@ The recorder runs on a virtual clock and waits for streaming: its videos show im
 4. **Videos.** Run the three recorder scenes, fix camera paths that cross walls. Done: three mp4 files, watched to the end.
 5. **Street names.** Hebrew / Arabic / English name plates on building corners, from the road names in the map data.
 6. **Distant horizon.** A jagged edge shows on the right of shot 11 (`src/render/surroundings.js`).
-7. **Licences.** The origin of `character.glb` and `pedestrians_pilot.glb` is unknown: ask the owner, update ASSET_LICENSES.md.
+7. **Vehicles at night.** Find a road with cars and a bus, check lights by day and night, fix what is wrong. Done: captures of each type.
+8. **Licences.** (`pedestrians_pilot.glb` is no longer loaded by the game, but the file is still shipped.) The origin of `character.glb` and `pedestrians_pilot.glb` is unknown: ask the owner, update ASSET_LICENSES.md.
 
 ## Better kept with the art lead
 
@@ -48,7 +49,7 @@ grading, the stone shader, and the independent visual review.
 | --- | --- | --- |
 | `graphics/vegetation` | trees, plants, props | MERGED. Weak: large leaves near the camera, solid tree shadows |
 | `graphics/character` | the Rabbi, gait, tallit cloth | MERGED. Weak: coat bulges over a bent knee, tallit bunches after a hard landing, low-poly hands; walking speed has no key |
-| `graphics/crowd` | residents, vehicles | not merged; residents committed, vehicles in progress; merges without conflict |
+| `graphics/crowd` | residents, vehicles | MERGED. Vehicle lights at night and the bus were never seen in the game. Weak: smooth headscarves, bunched groups, dark people at night, plastic car paint |
 | `graphics/blender-experiment` | versions B and C, baked limestone textures | version C near done, comparison not written |
 
 Their worktrees are under `.claude/worktrees/` and may hold uncommitted work: never delete them without checking.
