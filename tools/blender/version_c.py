@@ -237,17 +237,17 @@ def ground(matname, t0, t1, s0, s1, dz=0., du=.5, dv=1., rel=True, rot=False, ti
 
 
 GREYS = (.80, .80, .80)
-ground('setts', -.66, .66, -8, 60, tint=(.62, .63, .64))
-ground('setts', -.66, .66, 60, 228, tint=(.62, .63, .64), dv=2.)
+ground('setts', -.66, .66, -8, 60, tint=(.46, .475, .50))
+ground('setts', -.66, .66, 60, 228, tint=(.46, .475, .50), dv=2.)
 for sd in (-1, 1):
     a, b = sorted((sd * .82, sd * 1.75))
-    ground('setts', a, b, -8, 228, tint=(.66, .66, .665), dv=1.)
+    ground('setts', a, b, -8, 228, tint=(.50, .515, .535), dv=1.)
     a, b = sorted((sd * 1.75, sd * 2.15))                 # long kerb stones flush with the paving
-    ground('pave', a, b, -8, 228, rot=True, tint=(.78, .77, .75))
-ground('pave', -32, -2.15, -8, 60, tint=(.80, .79, .77), du=1.)
-ground('pave', 2.15, 34, -8, 60, tint=(.80, .79, .77), du=1.)
-ground('pave', -32, -2.15, 60, 228, tint=(.80, .79, .77), du=1., dv=2.)
-ground('pave', 2.15, 34, 60, 228, tint=(.80, .79, .77), du=1., dv=2.)
+    ground('pave', a, b, -8, 228, rot=True, tint=(.74, .745, .75))
+ground('pave', -32, -2.15, -8, 60, tint=(.63, .645, .66), du=1.)
+ground('pave', 2.15, 34, -8, 60, tint=(.63, .645, .66), du=1.)
+ground('pave', -32, -2.15, 60, 228, tint=(.63, .645, .66), du=1., dv=2.)
+ground('pave', 2.15, 34, 60, 228, tint=(.63, .645, .66), du=1., dv=2.)
 yy = np.arange(-8, 229, 1.)
 for sd in (-1, 1):
     a, b = sorted((sd * .64, sd * .84))
@@ -505,6 +505,43 @@ def crates(x, y, rot, pal):
             for q_ in p:
                 G.lathe('goods', [(.001, q_[1] - .035), (.030, q_[1] - .02), (.037, q_[1]), (.026, q_[1] + .026), (.001, q_[1] + .034)], (q_[0], q_[2]), 7, tint=c_ * g.uniform(.75, 1.15), c=g.random())
 
+
+def pigeon(x, y, rot, peck):
+    at(x, y, rot)
+    c_, s_ = math.cos(peck), math.sin(peck)
+    grey = np.array((.15, .16, .18)) * g.uniform(.6, 1.3)
+    G.loc = (np.array([[c_, s_, 0], [-s_, c_, 0], [0, 0, 1.]]), np.array([0, .125, 0]))
+    t_ = np.linspace(0, 1, 12)
+    X = -.17 + .30 * t_
+    R_ = .062 * np.sin(np.pi * np.clip(t_ * .93 + .05, 0, 1)) ** .8 * (1 - .25 * (1 - t_))
+    G.tube('goods', np.stack([X, .012 * np.sin(t_ * 3), 0 * t_], 1), R_, 12, tint=grey, c=.3)
+    G.tube('goods', [(.075, .02, 0), (.115, .065, 0), (.128, .105, 0), (.133, .128, 0), (.145, .142, 0)], [.040, .030, .024, .026, .006], 10, tint=(.05, .08, .075), c=.4)
+    G.tube('goods', [(.145, .128, 0), (.178, .120, 0)], [.008, .002], 5, tint=(.12, .11, .10))
+    G.quads('goods', [[(-.12, .015, -.03), (-.12, .015, .03), (-.27, -.005, .035), (-.27, -.005, -.035)]], tint=grey * .7)
+    G.loc = None
+    for w_ in (-.022, .022):
+        G.tube('goods', [(.0, .08, w_), (.005, .004, w_), (.04, .004, w_)], .0045, 5, tint=(.35, .07, .05))
+
+
+for x, y in ((-2.5, 5.4), (-2.1, 5.9), (-2.9, 6.3), (-1.75, 5.2), (-2.35, 6.7), (-3.4, 5.8), (2.6, 7.4), (3.0, 7.9), (-1.6, 6.5)):
+    pigeon(x, y, g.uniform(0, 6.28), g.choice([0., .15, .75]))
+lamp(3.75, 4.35, 4.7)
+at(3.75, 4.35)
+for sg in (-1, 1):                                       # hanging baskets
+    c_ = (sg * .36, 0)
+    G.tube('iron', [(0, 3.05, 0), (sg * .38, 3.05, 0)], .009, 5, tint=IRONC)
+    G.tube('iron', [(sg * .36, 3.05, 0), (sg * .36, 2.72, 0)], .004, 4, tint=IRONC)
+    G.lathe('wood', [(.001, 2.50), (.12, 2.55), (.17, 2.72), (.15, 2.72), (.001, 2.70)], c_, 14, tint=(.12, .07, .035))
+    n = 620
+    p = np.stack([c_[0] + g.normal(0, .13, n), 2.76 + g.normal(0, .10, n), g.normal(0, .13, n)], 1)
+    p[:, 1] -= 1.6 * np.maximum(np.hypot(p[:, 0] - c_[0], p[:, 2]) - .14, 0)
+    kit.leaves(G, g, p, .05, bloom=True)
+for x, y in ((-3.9, 9.4), (3.4, 11.5), (1.9, 25.)):      # manhole covers
+    at(x, y)
+    G.lathe('iron', [(.001, .006), (.28, .006), (.29, .010), (.33, .010)], (0, 0), 32, tint=(.085, .08, .075))
+    for k in range(-3, 4):
+        h_ = math.sqrt(max(.27 ** 2 - (k * .075) ** 2, 0))
+        G.box('iron', (-h_, .006, k * .075 - .012), (h_, .011, k * .075 + .012), tint=(.13, .12, .11))
 
 crates(-7.6, 24.8, math.pi / 2, [(.55, .20, .02), (.45, .04, .02), (.50, .38, .04), (.16, .24, .04), (.30, .05, .06), (.42, .28, .10)])
 crates(-7.5, 27.4, math.pi / 2, [(.16, .24, .04), (.55, .20, .02), (.40, .30, .16), (.45, .04, .02)])

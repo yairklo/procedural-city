@@ -1,9 +1,9 @@
 OpenShadingLanguage 1.00
 # Compiled by oslc 1.14.4.0dev
-# options: -o C:\Users\yairk\AppData\Local\Temp\tmpgm0oltpo.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
+# options: -o C:\Users\yairk\AppData\Local\Temp\tmpuhf5mlma.oso -IC:\Program Files\Blender Foundation\Blender 4.5\4.5\scripts\addons_core\cycles\shader
 shader jstone
 param	vector	UV	0 0 0		%read{0,1} %write{2147483647,-1}
-param	vector	Tint	1 1 1		%read{1217,1217} %write{2147483647,-1}
+param	vector	Tint	1 1 1		%read{1230,1230} %write{2147483647,-1}
 param	float	Seed	0		%read{100,100} %write{2147483647,-1}
 param	float	Drip	0		%read{1039,1039} %write{2147483647,-1}
 param	float	Foot	0		%read{1046,1046} %write{2147483647,-1}
@@ -14,13 +14,13 @@ param	float	Len	0.550000012		%read{79,87} %write{2147483647,-1}
 param	float	Joint	0.00400000019		%read{316,330} %write{2147483647,-1}
 param	float	Vary	1		%read{764,937} %write{2147483647,-1}
 param	float	Wear	1		%read{2,310} %write{2147483647,-1}
-param	float	Relief	1		%read{1227,1227} %write{2147483647,-1}
-oparam	color	Col	0.5 0.5 0.5		%read{2147483647,-1} %write{1219,1219}
-oparam	float	Rough	0.800000012		%read{2147483647,-1} %write{1226,1226}
-oparam	float	Height	0		%read{2147483647,-1} %write{1227,1227}
-oparam	float	JointMask	0		%read{956,1222} %write{343,343}
-oparam	float	Id	0		%read{2147483647,-1} %write{1228,1228}
-local	float	___368_t	%read{325,1204} %write{324,1202}
+param	float	Relief	1		%read{1240,1240} %write{2147483647,-1}
+oparam	color	Col	0.5 0.5 0.5		%read{2147483647,-1} %write{1232,1232}
+oparam	float	Rough	0.800000012		%read{2147483647,-1} %write{1239,1239}
+oparam	float	Height	0		%read{2147483647,-1} %write{1240,1240}
+oparam	float	JointMask	0		%read{956,1235} %write{343,343}
+oparam	float	Id	0		%read{2147483647,-1} %write{1241,1241}
+local	float	___368_t	%read{325,1223} %write{324,1221}
 local	float	___372_ku	%read{17,1194} %write{10,1194}
 local	float	___372_kv	%read{20,1194} %write{14,1194}
 local	float	___373_s	%read{353,1195} %write{347,1194}
@@ -47,7 +47,7 @@ local	float	j1	%read{157,157} %write{155,155}
 local	float	lo	%read{223,236} %write{156,182}
 local	float	hi	%read{224,236} %write{157,160}
 local	float	id	%read{194,218} %write{190,191}
-local	float	r1	%read{265,1228} %write{198,198}
+local	float	r1	%read{265,1241} %write{198,198}
 local	float	r2	%read{568,770} %write{204,204}
 local	float	r3	%read{344,736} %write{210,210}
 local	float	r4	%read{245,743} %write{216,216}
@@ -59,18 +59,18 @@ local	float	side_v	%read{717,737} %write{243,243}
 local	float	R	%read{247,263} %write{246,246}
 local	float	cx	%read{259,259} %write{248,248}
 local	float	cy	%read{260,260} %write{250,250}
-local	float	d	%read{311,959} %write{263,311}
+local	float	d	%read{311,1216} %write{263,311}
 local	float	chip	%read{304,570} %write{294,303}
 local	float	bw	%read{317,317} %write{314,315}
 local	float	face	%read{649,727} %write{328,328}
 local	float	sd	%read{2147483647,-1} %write{344,344}
 local	vector	Q	%read{353,1194} %write{345,345}
 local	float	f3	%read{553,1048} %write{400,400}
-local	float	f12	%read{652,1220} %write{455,455}
+local	float	f12	%read{652,1233} %write{455,455}
 local	float	f45	%read{663,944} %write{510,510}
 local	float	pit	%read{665,939} %write{563,563}
-local	float	h	%read{1227,1227} %write{564,740}
-local	float	rough	%read{1216,1221} %write{565,1216}
+local	float	h	%read{1240,1240} %write{564,740}
+local	float	rough	%read{1229,1234} %write{565,1229}
 local	float	___377_boss	%read{660,660} %write{582,582}
 local	float	___377_rid1	%read{654,654} %write{615,615}
 local	float	___377_rid2	%read{658,658} %write{648,648}
@@ -78,7 +78,7 @@ local	float	___378_ang	%read{674,676} %write{672,673}
 local	float	___378_comb	%read{693,693} %write{688,688}
 local	float	___379_worn	%read{749,749} %write{748,748}
 local	color	cream	%read{751,765} %write{750,750}
-local	color	c	%read{765,1217} %write{751,1214}
+local	color	c	%read{765,1230} %write{751,1227}
 local	float	vein	%read{866,866} %write{864,864}
 local	color	mort	%read{957,957} %write{955,955}
 local	float	run	%read{1041,1051} %write{1037,1037}
@@ -86,14 +86,14 @@ local	float	soot	%read{1043,1043} %write{1041,1041}
 local	float	ft	%read{1049,1066} %write{1047,1064}
 local	float	___380_spot	%read{1213,1213} %write{1085,1085}
 local	float	___380_big	%read{1207,1207} %write{1140,1140}
-local	float	___380_oil	%read{1211,1215} %write{1206,1206}
+local	float	___380_oil	%read{1211,1228} %write{1206,1206}
 const	int	$const1	0		%read{0,1189} %write{2147483647,-1}
 const	int	$const2	1		%read{1,1194} %write{2147483647,-1}
 const	float	$const3	0.00400000019		%read{2,732} %write{2147483647,-1}
 temp	float	$tmp1	%read{33,33} %write{2,2}
 temp	float	$tmp2	%read{33,33} %write{23,32}
 const	float	$const5	6		%read{8,28} %write{2147483647,-1}
-const	float	$const6	1		%read{10,1225} %write{2147483647,-1}
+const	float	$const6	1		%read{10,1238} %write{2147483647,-1}
 const	string	$const7	"N1"		%read{3,1153} %write{2147483647,-1}
 temp	float	$tmp3	%read{5,5} %write{4,4}
 temp	int	$tmp4	%read{6,6} %write{5,5}
@@ -127,7 +127,7 @@ temp	float	$tmp27	%read{66,66} %write{35,35}
 temp	float	$tmp28	%read{66,66} %write{56,65}
 const	float	$const14	5		%read{41,1072} %write{2147483647,-1}
 const	int	$const15	2		%read{312,1068} %write{2147483647,-1}
-const	float	$const16	2		%read{54,1204} %write{2147483647,-1}
+const	float	$const16	2		%read{54,1223} %write{2147483647,-1}
 temp	float	$tmp29	%read{38,38} %write{37,37}
 temp	int	$tmp30	%read{39,39} %write{38,38}
 temp	float	$tmp31	%read{43,43} %write{42,42}
@@ -165,7 +165,7 @@ temp	int	$tmp62	%read{84,84} %write{83,83}
 temp	float	$tmp63	%read{86,86} %write{85,85}
 temp	float	$tmp64	%read{103,103} %write{97,98}
 const	string	$const17	"wrap_"		%read{90,183} %write{2147483647,-1}
-const	float	$const18	0.5		%read{91,1215} %write{2147483647,-1}
+const	float	$const18	0.5		%read{91,1228} %write{2147483647,-1}
 temp	int	$tmp65	%read{92,92} %write{91,91}
 const	string	$const19	"mod"		%read{93,186} %write{2147483647,-1}
 temp	float	$tmp66	%read{96,96} %write{95,95}
@@ -179,14 +179,14 @@ const	float	$const23	31		%read{102,851} %write{2147483647,-1}
 temp	float	$tmp72	%read{111,111} %write{104,104}
 temp	float	$tmp73	%read{111,111} %write{110,110}
 const	int	$const24	3		%read{463,877} %write{2147483647,-1}
-const	float	$const25	3		%read{108,1205} %write{2147483647,-1}
+const	float	$const25	3		%read{108,1224} %write{2147483647,-1}
 const	string	$const26	"hs"		%read{105,217} %write{2147483647,-1}
 const	string	$const27	"cell"		%read{110,222} %write{2147483647,-1}
 temp	point	$tmp74	%read{110,110} %write{109,109}
 temp	float	$tmp75	%read{109,109} %write{106,106}
 temp	float	$tmp76	%read{109,109} %write{107,107}
 temp	float	$tmp77	%read{109,109} %write{108,108}
-const	float	$const28	0.600000024		%read{114,1033} %write{2147483647,-1}
+const	float	$const28	0.600000024		%read{114,1213} %write{2147483647,-1}
 temp	float	$tmp78	%read{131,131} %write{130,130}
 temp	float	$tmp79	%read{126,126} %write{122,123}
 temp	int	$tmp80	%read{117,117} %write{116,116}
@@ -281,7 +281,7 @@ const	float	$const42	0.0179999992		%read{244,244} %write{2147483647,-1}
 temp	float	$tmp161	%read{245,245} %write{244,244}
 temp	float	$tmp162	%read{246,246} %write{245,245}
 temp	float	$tmp163	%read{248,248} %write{247,247}
-const	float	$const43	0		%read{248,1202} %write{2147483647,-1}
+const	float	$const43	0		%read{248,1221} %write{2147483647,-1}
 temp	float	$tmp164	%read{250,250} %write{249,249}
 temp	int	$tmp165	%read{252,252} %write{251,251}
 temp	int	$tmp166	%read{253,257} %write{252,256}
@@ -335,15 +335,15 @@ temp	float	$tmp207	%read{309,309} %write{308,308}
 temp	float	$tmp208	%read{310,310} %write{309,309}
 temp	float	$tmp209	%read{311,311} %write{310,310}
 temp	int	$tmp210	%read{313,313} %write{312,312}
-const	float	$const52	0.00999999978		%read{314,1218} %write{2147483647,-1}
+const	float	$const52	0.00999999978		%read{314,1231} %write{2147483647,-1}
 const	float	$const53	0.00700000022		%read{315,721} %write{2147483647,-1}
 temp	float	$tmp211	%read{319,320} %write{316,316}
 temp	float	$tmp212	%read{320,320} %write{317,317}
-const	string	$const54	"SS"		%read{318,1196} %write{2147483647,-1}
+const	string	$const54	"SS"		%read{318,1215} %write{2147483647,-1}
 temp	float	$tmp213	%read{321,321} %write{319,319}
 temp	float	$tmp214	%read{321,321} %write{320,320}
 temp	float	$tmp215	%read{323,323} %write{321,321}
-const	string	$const55	"clamp"		%read{322,1224} %write{2147483647,-1}
+const	string	$const55	"clamp"		%read{322,1237} %write{2147483647,-1}
 temp	float	$tmp216	%read{324,324} %write{323,323}
 temp	float	$tmp217	%read{328,328} %write{325,325}
 temp	float	$tmp218	%read{327,327} %write{326,326}
@@ -396,7 +396,7 @@ temp	float	$tmp257	%read{353,399} %write{353,399}
 temp	float	$tmp258	%read{353,399} %write{353,399}
 temp	float	$tmp259	%read{353,399} %write{353,399}
 temp	float	$tmp260	%read{353,399} %write{353,399}
-const	float	$const65	0.550000012		%read{391,1213} %write{2147483647,-1}
+const	float	$const65	0.550000012		%read{391,1210} %write{2147483647,-1}
 const	float	$const66	2.02999997		%read{392,1191} %write{2147483647,-1}
 temp	float	$tmp261	%read{353,399} %write{353,399}
 temp	int	$tmp262	%read{353,399} %write{353,399}
@@ -509,7 +509,7 @@ temp	float	$tmp363	%read{550,550} %write{549,549}
 temp	float	$tmp364	%read{551,551} %write{550,550}
 temp	float	$tmp365	%read{563,563} %write{562,562}
 const	float	$const76	-0.100000001		%read{553,554} %write{2147483647,-1}
-const	float	$const77	0.349999994		%read{554,1207} %write{2147483647,-1}
+const	float	$const77	0.349999994		%read{554,1090} %write{2147483647,-1}
 temp	float	$tmp366	%read{555,555} %write{553,553}
 temp	float	$tmp367	%read{555,555} %write{554,554}
 temp	float	$tmp368	%read{557,557} %write{555,555}
@@ -713,7 +713,7 @@ temp	float	$tmp527	%read{771,771} %write{770,770}
 const	float	$const120	0.159999996		%read{766,772} %write{2147483647,-1}
 temp	float	$tmp528	%read{767,767} %write{766,766}
 temp	float	$tmp529	%read{770,770} %write{767,767}
-const	float	$const121	0.100000001		%read{768,1222} %write{2147483647,-1}
+const	float	$const121	0.100000001		%read{768,1235} %write{2147483647,-1}
 temp	float	$tmp530	%read{769,769} %write{768,768}
 temp	float	$tmp531	%read{770,770} %write{769,769}
 temp	float	$tmp532	%read{773,773} %write{772,772}
@@ -802,7 +802,7 @@ temp	float	$tmp608	%read{868,868} %write{867,867}
 const	color	$const131	0.949999988 0.800000012 0.600000024		%read{869,869} %write{2147483647,-1}
 temp	color	$tmp610	%read{938,938} %write{869,869}
 temp	float	$tmp611	%read{936,936} %write{935,935}
-const	float	$const132	0.0500000007		%read{926,927} %write{2147483647,-1}
+const	float	$const132	0.0500000007		%read{926,1217} %write{2147483647,-1}
 temp	float	$tmp612	%read{926,926} %write{924,924}
 const	float	$const133	1.10000002		%read{874,874} %write{2147483647,-1}
 const	float	$const135	33		%read{881,881} %write{2147483647,-1}
@@ -958,7 +958,7 @@ temp	color	$tmp753	%read{1067,1067} %write{1065,1065}
 temp	float	$tmp754	%read{1067,1067} %write{1066,1066}
 temp	int	$tmp755	%read{1069,1069} %write{1068,1068}
 temp	float	$tmp756	%read{1085,1085} %write{1084,1084}
-const	float	$const148	0.720000029		%read{1075,1076} %write{2147483647,-1}
+const	float	$const148	0.720000029		%read{1075,1226} %write{2147483647,-1}
 temp	float	$tmp757	%read{1075,1075} %write{1073,1073}
 const	string	$const149	"uperlin"		%read{1073,1073} %write{2147483647,-1}
 temp	point	$tmp758	%read{1073,1073} %write{1072,1072}
@@ -1052,21 +1052,31 @@ temp	float	$tmp842	%read{1205,1205} %write{1204,1204}
 temp	float	$tmp843	%read{1206,1206} %write{1205,1205}
 temp	float	$tmp844	%read{1208,1208} %write{1207,1207}
 temp	float	$tmp845	%read{1209,1209} %write{1208,1208}
-const	float	$const155	0.620000005		%read{1210,1216} %write{2147483647,-1}
 temp	color	$tmp846	%read{1212,1212} %write{1210,1210}
+const	float	$const155	0.699999988		%read{1211,1211} %write{2147483647,-1}
 temp	float	$tmp847	%read{1212,1212} %write{1211,1211}
 const	color	$const156	0.119999997 0.109999999 0.100000001		%read{1214,1214} %write{2147483647,-1}
 temp	float	$tmp849	%read{1214,1214} %write{1213,1213}
-temp	float	$tmp850	%read{1216,1216} %write{1215,1215}
-temp	color	$tmp851	%read{1219,1219} %write{1217,1217}
-temp	color	$tmp852	%read{1219,1219} %write{1218,1218}
-const	float	$const157	0.0799999982		%read{1220,1220} %write{2147483647,-1}
-temp	float	$tmp853	%read{1221,1221} %write{1220,1220}
-temp	float	$tmp854	%read{1223,1223} %write{1221,1221}
-temp	float	$tmp855	%read{1223,1223} %write{1222,1222}
-temp	float	$tmp856	%read{1225,1225} %write{1223,1223}
-const	float	$const158	0.200000003		%read{1226,1226} %write{2147483647,-1}
-temp	float	$tmp857	%read{1226,1226} %write{1225,1225}
+temp	float	$tmp850	%read{1227,1227} %write{1226,1226}
+temp	float	$tmp851	%read{1226,1226} %write{1225,1225}
+temp	float	$tmp852	%read{1218,1218} %write{1216,1216}
+temp	float	$tmp853	%read{1218,1218} %write{1217,1217}
+temp	float	$tmp854	%read{1220,1220} %write{1218,1218}
+temp	float	$tmp855	%read{1221,1221} %write{1220,1220}
+temp	float	$tmp856	%read{1225,1225} %write{1222,1222}
+temp	float	$tmp857	%read{1224,1224} %write{1223,1223}
+temp	float	$tmp858	%read{1225,1225} %write{1224,1224}
+const	float	$const157	0.620000005		%read{1229,1229} %write{2147483647,-1}
+temp	float	$tmp859	%read{1229,1229} %write{1228,1228}
+temp	color	$tmp860	%read{1232,1232} %write{1230,1230}
+temp	color	$tmp861	%read{1232,1232} %write{1231,1231}
+const	float	$const158	0.0799999982		%read{1233,1233} %write{2147483647,-1}
+temp	float	$tmp862	%read{1234,1234} %write{1233,1233}
+temp	float	$tmp863	%read{1236,1236} %write{1234,1234}
+temp	float	$tmp864	%read{1236,1236} %write{1235,1235}
+temp	float	$tmp865	%read{1238,1238} %write{1236,1236}
+const	float	$const159	0.200000003		%read{1239,1239} %write{2147483647,-1}
+temp	float	$tmp866	%read{1239,1239} %write{1238,1238}
 code ___main___
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:25
 #   // hand-laid: courses and joints wander by a few millimetres
@@ -2577,9 +2587,9 @@ code ___main___
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:74
 #     float spot = SS(0.72, 0.80, noise("uperlin", point(pu * 7.3, pv * 7.3, 5))) * 0.5, big = FBM(pu, pv, 0.35, 44, 4, Q), oil = SS(0.15, 0.5, FBM(pu, pv, 0.8, 45, 4, Q));
 	eq		$tmp755 Style $const15 	%line{74} %argrw{"wrr"}
-	if		$tmp755 1217 1217 	%argrw{"r"}
+	if		$tmp755 1230 1230 	%argrw{"r"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:75
-#     c *= 1 + 0.35 * big; c = mix(c, c * 0.62, oil * 0.55); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.55);
+#     c *= 1 + 0.5 * big; c = mix(c, c * 0.55, oil * 0.7); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.6); c *= mix(0.72, 1, SS(0, 0.05, d));
 	mul		$tmp759 pu $const150 	%line{75} %argrw{"wrr"}
 	mul		$tmp760 pv $const150 	%argrw{"wrr"}
 	point		$tmp758 $tmp759 $tmp760 $const14 	%argrw{"wrrr"}
@@ -2602,7 +2612,7 @@ code ___main___
 	sub		$tmp767 $const25 $tmp766 	%argrw{"wrr"}
 	mul		$tmp756 $tmp765 $tmp767 	%argrw{"wrr"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:75
-#     c *= 1 + 0.35 * big; c = mix(c, c * 0.62, oil * 0.55); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.55);
+#     c *= 1 + 0.5 * big; c = mix(c, c * 0.55, oil * 0.7); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.6); c *= mix(0.72, 1, SS(0, 0.05, d));
 	mul		___380_spot $tmp756 $const18 	%line{75} %argrw{"wrr"}
 	functioncall	$const63 1141 	%argrw{"r"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:18
@@ -2676,7 +2686,7 @@ code ___main___
 # }
 	div		___380_big ___373_s ___373_n 	%line{20} %argrw{"wrr"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:75
-#     c *= 1 + 0.35 * big; c = mix(c, c * 0.62, oil * 0.55); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.55);
+#     c *= 1 + 0.5 * big; c = mix(c, c * 0.55, oil * 0.7); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.6); c *= mix(0.72, 1, SS(0, 0.05, d));
 	functioncall	$const63 1196 	%line{75} %argrw{"r"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:18
 #   for (int i = 0; i < oct; i++) { s += a * N1(u, v, q, q, sd + i * 17, Per); n += a; a *= 0.55; q *= 2.03; if (Per[0] > 0) q = q / 2.03 * 2; }
@@ -2749,7 +2759,7 @@ code ___main___
 # }
 	div		$tmp802 ___373_s ___373_n 	%line{20} %argrw{"wrr"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:75
-#     c *= 1 + 0.35 * big; c = mix(c, c * 0.62, oil * 0.55); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.55);
+#     c *= 1 + 0.5 * big; c = mix(c, c * 0.55, oil * 0.7); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.6); c *= mix(0.72, 1, SS(0, 0.05, d));
 	functioncall	$const54 1207 	%line{75} %argrw{"r"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:6
 # float hs(float a, float b, float c) { return noise("cell", point(a + 0.5, b + 0.5, c + 0.5)); }
@@ -2769,32 +2779,53 @@ code ___main___
 	mul		___380_oil $tmp841 $tmp843 	%argrw{"wrr"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:76
 #     rough = mix(rough, 0.62, oil * 0.5);
-	mul		$tmp844 $const77 ___380_big 	%line{76} %argrw{"wrr"}
+	mul		$tmp844 $const18 ___380_big 	%line{76} %argrw{"wrr"}
 	add		$tmp845 $const6 $tmp844 	%argrw{"wrr"}
 	mul		c c $tmp845 	%argrw{"wrr"}
-	mul		$tmp846 c $const155 	%argrw{"wrr"}
-	mul		$tmp847 ___380_oil $const65 	%argrw{"wrr"}
+	mul		$tmp846 c $const65 	%argrw{"wrr"}
+	mul		$tmp847 ___380_oil $const155 	%argrw{"wrr"}
 	mix		c c $tmp846 $tmp847 	%argrw{"wrrr"}
-	mul		$tmp849 ___380_spot $const65 	%argrw{"wrr"}
+	mul		$tmp849 ___380_spot $const28 	%argrw{"wrr"}
 	mix		c c $const156 $tmp849 	%argrw{"wrrr"}
-# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:77
-#   }
-	mul		$tmp850 ___380_oil $const18 	%line{77} %argrw{"wrr"}
-	mix		rough rough $const155 $tmp850 	%argrw{"wrrr"}
-# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:79
-# }
-	mul		$tmp851 c Tint 	%line{79} %argrw{"wrr"}
-	assign		$tmp852 $const52 	%argrw{"wr"}
-	max		Col $tmp851 $tmp852 	%argrw{"wrr"}
-	mul		$tmp853 $const157 f12 	%argrw{"wrr"}
-	add		$tmp854 rough $tmp853 	%argrw{"wrr"}
-	mul		$tmp855 $const121 JointMask 	%argrw{"wrr"}
-	add		$tmp856 $tmp854 $tmp855 	%argrw{"wrr"}
-	functioncall	$const55 1227 	%argrw{"r"}
+	functioncall	$const54 1226 	%argrw{"r"}
+# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:6
+# float hs(float a, float b, float c) { return noise("cell", point(a + 0.5, b + 0.5, c + 0.5)); }
+	sub		$tmp852 d $const43 	%line{6} %argrw{"wrr"}
+	sub		$tmp853 $const132 $const43 	%argrw{"wrr"}
+	div		$tmp854 $tmp852 $tmp853 	%argrw{"wrr"}
+	functioncall	$const55 1222 	%argrw{"r"}
 # C:\\\\Program Files\\\\Blender Foundation\\\\Blender 4.5\\\\4.5\\\\scripts\\\\addons_core\\\\cycles\\\\shader/stdosl.h:141
 # float  clamp (float x, float minval, float maxval) { return max(min(x,maxval),minval); }
-	min		$tmp857 $tmp856 $const6 	%filename{"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 4.5\\\\4.5\\\\scripts\\\\addons_core\\\\cycles\\\\shader/stdosl.h"} %line{141} %argrw{"wrr"}
-	max		Rough $tmp857 $const158 	%argrw{"wrr"}
+	min		$tmp855 $tmp854 $const6 	%filename{"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 4.5\\\\4.5\\\\scripts\\\\addons_core\\\\cycles\\\\shader/stdosl.h"} %line{141} %argrw{"wrr"}
+	max		___368_t $tmp855 $const43 	%argrw{"wrr"}
+# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:6
+# float hs(float a, float b, float c) { return noise("cell", point(a + 0.5, b + 0.5, c + 0.5)); }
+	mul		$tmp856 ___368_t ___368_t 	%filename{"C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl"} %line{6} %argrw{"wrr"}
+	mul		$tmp857 $const16 ___368_t 	%argrw{"wrr"}
+	sub		$tmp858 $const25 $tmp857 	%argrw{"wrr"}
+	mul		$tmp851 $tmp856 $tmp858 	%argrw{"wrr"}
+# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:76
+#     rough = mix(rough, 0.62, oil * 0.5);
+	mix		$tmp850 $const148 $const6 $tmp851 	%line{76} %argrw{"wrrr"}
+	mul		c c $tmp850 	%argrw{"wrr"}
+# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:77
+#   }
+	mul		$tmp859 ___380_oil $const18 	%line{77} %argrw{"wrr"}
+	mix		rough rough $const157 $tmp859 	%argrw{"wrrr"}
+# C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:79
+# }
+	mul		$tmp860 c Tint 	%line{79} %argrw{"wrr"}
+	assign		$tmp861 $const52 	%argrw{"wr"}
+	max		Col $tmp860 $tmp861 	%argrw{"wrr"}
+	mul		$tmp862 $const158 f12 	%argrw{"wrr"}
+	add		$tmp863 rough $tmp862 	%argrw{"wrr"}
+	mul		$tmp864 $const121 JointMask 	%argrw{"wrr"}
+	add		$tmp865 $tmp863 $tmp864 	%argrw{"wrr"}
+	functioncall	$const55 1240 	%argrw{"r"}
+# C:\\\\Program Files\\\\Blender Foundation\\\\Blender 4.5\\\\4.5\\\\scripts\\\\addons_core\\\\cycles\\\\shader/stdosl.h:141
+# float  clamp (float x, float minval, float maxval) { return max(min(x,maxval),minval); }
+	min		$tmp866 $tmp865 $const6 	%filename{"C:\\\\Program Files\\\\Blender Foundation\\\\Blender 4.5\\\\4.5\\\\scripts\\\\addons_core\\\\cycles\\\\shader/stdosl.h"} %line{141} %argrw{"wrr"}
+	max		Rough $tmp866 $const159 	%argrw{"wrr"}
 # C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl:79
 # }
 	mul		Height h Relief 	%filename{"C:\\Users\\yairk\\.gemini\\antigravity\\scratch\\procedural-city-graphics\\.claude\\worktrees\\agent-ac1b4501131955adf\\tools\\blender\\jstone.osl"} %line{79} %argrw{"wrr"}

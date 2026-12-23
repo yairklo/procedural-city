@@ -353,6 +353,26 @@ def shop(G, g, o, texts, lod=0, shut=False, idx=0, awn=None, lamp=1.):
                 x = u0 + (u1 - u0) * k
                 G.tube('iron', [(x, v1 + .02, .02), (x, v1 + .16, .12), (x, v1 + .16, .30), (x, v1 + .06, .38)], .010, 5, tint=IRON)
                 G.lathe('iron', [(.012, v1 + .07), (.03, v1 + .06), (.075, v1 - .01), (.070, v1 - .01), (.02, v1 + .05)], (x, .39), 10, tint=IRON)
+    elif lod < 2:                                      # arched shop: lettered board across the springing line, fanlight above
+        z = o.spring + .02
+        bg = [(.05, .09, .075), (.09, .03, .03), (.045, .055, .09), (.13, .065, .03)][g.integers(4)]
+        G.box('paint', (u0 + .02, z - .24, -D), (u1 - .02, z + .20, -D + .14), tint=bg, c=g.random())
+        for k in (-1, -.5, 0, .5, 1):
+            b = math.pi / 2 + k * .9
+            c_, r_ = (u0 + u1) / 2, (u1 - u0) / 2
+            G.tube('paint', [(c_, z + .2, -D + .05), (c_ + r_ * math.cos(b), o.spring + o.rise * math.sin(b), -D + .05)], .02, 5, tint=paint)
+        m = (u0 + u1) / 2
+        texts.append((he, G.o, G.B, (m + .12 * (u1 - u0), z - .02, -D + .145), .30, (.62, .52, .30), True))
+        texts.append((en, G.o, G.B, (m - .29 * (u1 - u0), z - .02, -D + .145), .13, (.62, .52, .30), False))
+    if lod < 2 and g.random() < .55:                    # blade sign on an iron arm
+        x, z, s_ = u1 + .30, v1 - .15, g.uniform(.24, .32)
+        c2 = [(.05, .09, .075), (.12, .03, .03), (.50, .45, .34), (.04, .05, .09)][g.integers(4)]
+        G.tube('iron', [(x, z + .1, 0), (x, z + .1, .95)], .012, 6, tint=IRON)
+        G.tube('iron', [(x, z - .25, 0), (x, z + .08, .5)], .008, 5, tint=IRON)
+        a = np.linspace(0, 2 * math.pi, 25)
+        P = np.stack([z - .24 + 0 * a, .60 + 0 * a], 1) + s_ * np.stack([np.cos(a), np.sin(a)], 1)
+        G.prism('paint', np.stack([P[:-1, 1], P[:-1, 0]], 1), x - .025, x + .025, axis='u', tint=c2, c=g.random())
+        G.sheet('paint', np.stack([np.stack([np.full(25, q), z - .24 + s_ * 1.04 * np.cos(a), .60 + s_ * 1.04 * np.sin(a)], 1) for q in (x + .035, x - .035)]), tint=(.45, .36, .18))
     if awn is not None:
         awning(G, g, u0 - .08, u1 + .08, (gv + .02) if not o.rise else o.spring + .25, awn, out=g.uniform(1.15, 1.6))
 
