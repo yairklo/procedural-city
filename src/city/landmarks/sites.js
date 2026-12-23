@@ -560,6 +560,7 @@ export function buildSites(data, { projection, terrain, collision, uniforms, pro
       old.paint(C.stoneOld, 0.3, 0.8, STYLE.ashlar);
       for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) {
         const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+        old.paint(C.stoneOld, 0.3, 0.8, STYLE.ashlar); // the windows below leave their own paint
         old.orientedBox((ax + bx) / 2, (az + bz) / 2, ux, uz, L / 2, 0.12, hi + H - 0.45, hi + H + 0.25);
         // A few small arched windows on the upper floor.
         const nx = uz, nz = -ux; // outward for this winding (x0,z0)->(x1,z0)->... is clockwise in x-east/z-south? checked below

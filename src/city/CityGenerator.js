@@ -1,7 +1,7 @@
 import { gardenModels } from './GardenKit.js';
 import { gardenPlan, neighbourhood } from './Gardens.js';
-import { cafeGeometry, retailCorridor, balconies, balconyGeometry } from './Boulevard.js';
-import { archGeometry, bazaarAtlas, shopLevel, wallFittings } from './Bazaar.js';
+import { cafeGeometry, retailCorridor, balconyGeometry } from './Boulevard.js';
+import { archGeometry, shopLevel, wallFittings } from './Bazaar.js';
 // City generator built from real OpenStreetMap data.
 //
 // Two stages, kept separate on purpose:
@@ -28,6 +28,12 @@ import {
   cleanRing, orientRings, footprintArea, ringsBounds, ringCentroid, pointInRings, distanceToEdges,
   discInside, segmentDistance, decomposeFootprint, orientedBox, simplifyRing,
 } from './footprint.js';
+import { parapet, shopBays, wallDetails } from './facade.js';
+import { createStoneMaterial } from './stoneMaterial.js';
+import { streetFurniture, streetModels } from './StreetKit.js';
+import { LOD, LodBatch } from './instanceLod.js';
+import { GLSL_BEVEL, GLSL_COMMON } from './glsl.js';
+import { roofFurniture, roofModels } from './RoofKit.js';
 
 export const DEFAULT_CITY_OPTIONS = Object.freeze({
   /** Parsed contents of public/data/jerusalem_data.json (required). */
@@ -94,15 +100,15 @@ export const DEFAULT_CITY_OPTIONS = Object.freeze({
 
 // Jerusalem limestone, from pale "meleke" to warmer sand tones.
 const STONE = [0xe4d8c8, 0xd6c5b2, 0xdfd1bf, 0xe8dccb, 0xd9c9b4, 0xcfbca3];
-const TILES = [0xa0432e, 0xb33b24, 0xa8492f, 0x9c3f2a];
+const TILES = [0xa9623f, 0xb06a45, 0x9d5a3c, 0xa8704f];
 const COLORS = {
-  ground: 0xb9ae9c, // stone-slab sidewalks between buildings
+  ground: 0xb8aa92, // stone-slab sidewalks between buildings
   outerGround: 0x8d8471,
-  asphalt: 0x3a3b3d,
-  curb: 0x808080,
+  asphalt: 0x6b6863,
+  curb: 0xa59f93,
   marking: 0xe8e4d8,
-  paving: 0xc9bea9, // pedestrian malls, squares, footways
-  park: 0x6f7f45,
+  paving: 0xc4b59b, // pedestrian malls, squares, footways
+  park: 0x77754a,
   canopy: 0x9a9c98,
   solarTank: 0xf1f0ec,
   solarPanel: 0x1b202b,
@@ -282,6 +288,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
   const buildings = [];
   const solar = [];
   const ac = [];
+  const roofItems = {};
   let heightFromOsm = 0;
 
   const excluded = new Set(o.excludeBuildings ?? []);
@@ -369,7 +376,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
       }
     }
     if (!canopy && building.flatRoof && area >= o.minPropRoofArea && h.top >= 5) {
-      placeRoofProps(building, propRng, o, solar, ac, collision);
+      placeRoofProps(building, propRng, o, solar, ac, collision, roofItems);
     }
   }
 
@@ -466,6 +473,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
   const landscape = gardenPlan({buildings,parks,terrain,collision,rng:rng.fork('gardens'),
     roadsAt:(x,z)=>findRoadsAt({roads,roadGrid},x,z)});
   const street = generateStreetProps({ roads, parks, osmTrees: trees, terrain, rng: rng.fork('street'), collision });
+  street.kit = streetFurniture({ roads, terrain, rng: rng.fork('street-kit'), collision });
   // Fabric awnings over street-facing shopfronts.
   street.awnings = generateAwnings({ buildings, roadsAt: (x, z) => findRoadsAt({ roads, roadGrid }, x, z), ground: terrain.heightAt, rng: rng.fork('awnings') });
 
@@ -495,7 +503,7 @@ export function generateCityChunk(osm, { projection: proj, terrain = FLAT_TERRAI
     parks,
     trees,
     places,
-    roofProps: { solar, ac },
+    roofProps: { solar, ac, items: roofItems },
     street, landscape,
     boxes: collision.boxes.filter(Boolean),
     bounds,
@@ -694,7 +702,7 @@ export class CityGenerator {
       if (!list) chunks.set(key, (list = []));
       list.push(extrudeBuilding(b));
     }
-    const stoneMat = track(createStoneMaterial(uniforms, o.floorHeight));
+    const stoneMat = track(createStoneMaterial(uniforms, o.floorHeight, { rooms: o.rooms !== false }));
     for (const [key, geos] of chunks) {
       const geo = track(mergeGeometries(geos, false));
       for (const g of geos) g.dispose();
@@ -829,7 +837,7 @@ function boxInside(rings, b, margin) {
   return true;
 }
 
-function placeRoofProps(building, rng, o, solarOut, acOut, collision) {
+function placeRoofProps(building, rng, o, solarOut, acOut, collision, furniture) {
   const { rings, bounds, area } = building;
   const y = building.height;
   const placed = [];
@@ -874,6 +882,7 @@ function placeRoofProps(building, rng, o, solarOut, acOut, collision) {
     collision.add({ ...b, minY: y, maxY: y + AC_SIZE.h, kind: 'roof-prop', ref: building.id });
     n++;
   }
+  if (furniture) roofFurniture(building, placed, furniture, collision);
 }
 
 // -----------------------------------------------------------------------------------------------
@@ -1013,6 +1022,7 @@ class TriangleSink {
     this.extra = extra; // { color: [r,g,b], facade: [a,b,c] } per vertex, optional
     this.col = [];
     this.fac = [];
+    this.wall = []; // (metres along the wall, wall length, height where windows stop)
   }
 
   tri(a, b, c, n) {
@@ -1028,6 +1038,8 @@ class TriangleSink {
         this.col.push(...this.extra.color);
         this.fac.push(...this.extra.facade);
       }
+      const w = this.extra.wall;
+      for (const p of [a, b, c]) this.wall.push(w ? (p[0] - w.x) * w.tx + (p[2] - w.z) * w.tz : 0, w ? w.len : 0, w ? this.extra.top : 0);
     }
   }
 
@@ -1038,6 +1050,7 @@ class TriangleSink {
     if (this.extra) {
       g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
       g.setAttribute('aFacade', new THREE.Float32BufferAttribute(this.fac, 4));
+      g.setAttribute('aWall', new THREE.Float32BufferAttribute(this.wall, 3));
     }
     return g;
   }
@@ -1448,10 +1461,15 @@ function dashedLineGeometry(points, hw, dash, gap) {
 const _lin = new THREE.Color();
 
 /** Walls + flat roof (and underside for canopies) for one building, with facade attributes. */
-export function extrudeBuilding(b, terrain = FLAT_TERRAIN) {
+export const PARAPET = 0.7; // height of the wall around a flat roof, above the roof surface
+
+export function extrudeBuilding(b, terrain = FLAT_TERRAIN, { parapets = true } = {}) {
   _lin.setHex(b.color); // converted to linear, like material colors
-  const sink = new TriangleSink({ color: [_lin.r, _lin.g, _lin.b], facade: b.facade });
-  const y0 = b.base, y1 = b.height;
+  const top = b.height - b.facade[3]; // windows stop below this
+  const sink = new TriangleSink({ color: [_lin.r, _lin.g, _lin.b], facade: b.facade, wall: null, top });
+  const walled = parapets && !b.roof && b.kind === 'building' && b.area >= 14 && b.heightAboveGround > 2.8;
+  const y0 = b.base, y1 = b.height + (walled ? PARAPET : 0);
+  const style = Math.floor(b.facade[2] / 2 + 0.01);
   // Rings are oriented (outline CCW / positive area, holes CW), so the solid is always
   // on the left of each edge and the outward normal is the edge direction turned right.
   for (const r of b.rings) {
@@ -1460,33 +1478,41 @@ export function extrudeBuilding(b, terrain = FLAT_TERRAIN) {
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 1e-4) continue;
       const n = [(bz - az) / len, 0, -(bx - ax) / len];
+      sink.extra.wall = { x: ax, z: az, tx: (bx - ax) / len, tz: (bz - az) / len, len };
       // Step the ground-floor texture at shop boundaries, keeping each arch
       // vertical even where the pavement climbs steeply along the facade.
-      if ((b.facade[2] % 2 === 1) && b.heightAboveGround >= 3.6 && !terrain.flat) {
-        const u0 = -n[2]*ax+n[0]*az;
-        const u1 = u0+len;
-        const bay = b.facade[2]===7 ? 4.8 : b.facade[2]===3 ? 3.2 : 4.2;
-        for(let u=u0; u<u1; ){
-          const next=Math.min(u1,(Math.floor(u/bay+1e-7)+1)*bay);
-          const x=ax-n[2]*(u-u0), z=az+n[0]*(u-u0);
-          const ex=ax-n[2]*(next-u0), ez=az+n[0]*(next-u0);
-          const level=shopLevel(terrain,(x+ex)/2,(z+ez)/2,n[0],n[2],b);
-          sink.extra.facade=[...b.facade.slice(0,3),level];
-          sink.tri([x,y0,z],[ex,y0,ez],[ex,y1,ez],n);
-          sink.tri([x,y0,z],[ex,y1,ez],[x,y1,z],n);
-          u=next;
+      const shops = shopBays(len, style);
+      if ((b.facade[2] % 2 === 1) && b.heightAboveGround >= 3.6 && !terrain.flat && shops.count) {
+        for (let k = 0; k < shops.count; k++) {
+          const t0 = k / shops.count, t1 = (k + 1) / shops.count;
+          const x = ax + (bx - ax) * t0, z = az + (bz - az) * t0, ex = ax + (bx - ax) * t1, ez = az + (bz - az) * t1;
+          const level = shopLevel(terrain, (x + ex) / 2, (z + ez) / 2, n[0], n[2], b);
+          sink.extra.facade = [...b.facade.slice(0, 3), level];
+          sink.extra.top = b.height - level;
+          sink.tri([x, y0, z], [ex, y0, ez], [ex, y1, ez], n);
+          sink.tri([x, y0, z], [ex, y1, ez], [x, y1, z], n);
         }
-        sink.extra.facade=b.facade;
+        sink.extra.facade = b.facade;
+        sink.extra.top = top;
         continue;
       }
       sink.tri([ax, y0, az], [bx, y0, bz], [bx, y1, bz], n);
       sink.tri([ax, y0, az], [bx, y1, bz], [ax, y1, az], n);
     }
   }
+  sink.extra.wall = null;
   if (b.roof) {
     addHipRoof(b.roof, sink);
   } else {
-    capTriangles(b.rings, y1, UP, sink);
+    capTriangles(b.rings, b.height, UP, sink);
+    if (walled) {
+      // facade.y < 0 marks the smooth coping stones for the shader; plain ashlar inside.
+      const plain = [b.facade[0], 0, 0, b.facade[3]], coping = [b.facade[0], -1, 0, b.facade[3]];
+      parapet(b.rings, b.height, PARAPET, (p, q, r, n, isCoping) => {
+        sink.extra.facade = isCoping ? coping : plain;
+        sink.tri(p, q, r, n);
+      });
+    }
   }
   if (b.kind === 'canopy') capTriangles(b.rings, y0, DOWN, sink);
   return sink.geometry();
@@ -1494,7 +1520,7 @@ export function extrudeBuilding(b, terrain = FLAT_TERRAIN) {
 
 function addHipRoof(roof, sink) {
   _lin.setHex(roof.color);
-  sink.extra = { color: [_lin.r, _lin.g, _lin.b], facade: [sink.extra.facade[0], 0, 0, sink.extra.facade[3]] };
+  sink.extra = { color: [_lin.r, _lin.g, _lin.b], facade: [sink.extra.facade[0], 0, 0, sink.extra.facade[3]], wall: null, top: 0 };
   const y0 = roof.eaveY, y1 = roof.eaveY + roof.rise;
   const [e0, e1, e2, e3] = roof.eaves.map(([x, z]) => [x, y0, z]);
   const [r0, r1] = roof.ridgeEnds.map(([x, z]) => [x, y1, z]);
@@ -1519,347 +1545,6 @@ function addHipRoof(roof, sink) {
 // -----------------------------------------------------------------------------------------------
 // Materials
 // -----------------------------------------------------------------------------------------------
-
-// Shared GLSL helpers (hash, value noise, anti-aliased rectangle).
-const GLSL_COMMON = /* glsl */ `
-float cityHash(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-float cityNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = cityHash(vec3(i, 0.0)), b = cityHash(vec3(i + vec2(1.0, 0.0), 0.0));
-  float c = cityHash(vec3(i + vec2(0.0, 1.0), 0.0)), d = cityHash(vec3(i + vec2(1.0, 1.0), 0.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float cityFbm(vec2 p) {
-  return 0.55 * cityNoise(p) + 0.3 * cityNoise(p * 2.13 + 7.1) + 0.15 * cityNoise(p * 4.37 + 3.3);
-}
-// 1 inside the centered box of half-size h (meters), anti-aliased over aa.
-float cityBox(vec2 p, vec2 h, float aa) {
-  vec2 m = 1.0 - smoothstep(-aa, aa, abs(p) - h);
-  return m.x * m.y;
-}
-// Street lamps jittered on a 30 m grid (70% lit): bulbs plus soft light pools, summed over the
-// neighbouring cells so pools are round. Far away (aa = meters per pixel) it fades to the average.
-float cityLamps(vec2 p, float aa) {
-  vec2 base = floor(p / 30.0);
-  float light = 0.0;
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
-      vec2 c = base + vec2(float(dx), float(dy));
-      if (cityHash(vec3(c, 3.0)) < 0.3) continue;
-      vec2 lamp = (c + 0.2 + 0.6 * vec2(cityHash(vec3(c, 1.0)), cityHash(vec3(c, 2.0)))) * 30.0;
-      float d = length(p - lamp);
-      light += 4.0 * (1.0 - smoothstep(0.5, 0.5 + aa * 1.5, d)) + 0.45 * exp(-d * d / 110.0);
-    }
-  }
-  return mix(light, 0.15, smoothstep(1.0, 6.0, aa));
-}`;
-
-// Bevel profile: tilt of a stone face toward the nearest joint (d0 / d1 = distance to each
-// joint in cell units, jw = mortar half-width, bw = bevel width).
-const GLSL_BEVEL = /* glsl */ `
-float cityBevel(float d0, float d1, float jw, float bw) {
-  return (1.0 - smoothstep(jw, bw, d0)) - (1.0 - smoothstep(jw, bw, d1));
-}`;
-
-/**
- * Jerusalem stone: MeshStandardMaterial (matte limestone, roughness 0.85) extended in the
- * shader with, all in world space so any footprint works without UVs:
- *   - ashlar masonry: 36 cm courses, staggered blocks, mortar joints, bevelled edges and a
- *     chiselled ("tobza") surface as normal perturbation, per-block tone, street-level grime;
- *   - recessed windows (rectangular or arched) with stone surround, sill, shadowed reveal,
- *     dark glass or curtains, and green / blue / wooden shutters, open or closed;
- *   - ground-floor shops: glazed fronts or roll-down metal shutters under colored sign bands;
- *   - pale flat roofs, terracotta tile roofs (sloped faces) and warm lit windows at night.
- *
- * Vertex inputs: color = stone (or tile) tint, aFacade = (seed, window density 0..1, shops 0/1).
- */
-function createStoneMaterial(uniforms, floorHeight) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, metalness: 0 });
-  const atlas = bazaarAtlas();
-  mat.addEventListener('dispose', () => atlas?.dispose());
-  mat.customProgramCacheKey = () => 'jerusalem-stone-v3';
-
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = uniforms.uNight;
-    shader.uniforms.uBazaar = { value: atlas };
-    shader.uniforms.uFloorHeight = { value: floorHeight };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
-attribute vec4 aFacade;
-varying vec3 vCityWorldPos;
-varying vec3 vCityWorldNormal;
-varying vec4 vCityFacade;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        /* glsl */ `#include <begin_vertex>
-  vCityWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  vCityWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
-  vCityFacade = aFacade;`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
-uniform float uNight;
-uniform float uFloorHeight;
-uniform sampler2D uBazaar;
-varying vec3 vCityWorldPos;
-varying vec3 vCityWorldNormal;
-varying vec4 vCityFacade;
-${GLSL_COMMON}
-${GLSL_BEVEL}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        /* glsl */ `#include <color_fragment>
-float cityWin = 0.0;    // glass coverage (drives roughness + night lights)
-vec3 displayLight = vec3(0.0);
-float cityLit = 0.0;    // lit share at night
-float cityWash = 0.0;   // street-lamp light on the lower facade at night
-// Night in Jerusalem: most apartments dark or behind closed shutters, shops shuttered.
-float cityLitRate = 0.03 + 0.2 * pow(cityHash(vec3(vCityFacade.x, 12.0, 3.0)), 2.0);
-float cityRough = 0.0;  // roughness offset
-float cityMetal = 0.0;
-vec2 cityBump = vec2(0.0); // normal tilt along (cityT, up)
-vec3 cityT = vec3(1.0, 0.0, 0.0);
-{
-  vec3 n = normalize(vCityWorldNormal);
-  vec3 P = vCityWorldPos;
-  float seed = vCityFacade.x;
-
-  if (n.y > 0.97) {
-    // Flat roof: pale concrete / bitumen, stains and patched membrane.
-    float stain = cityFbm(P.xz * 0.35 + seed * 40.0);
-    float patchy = smoothstep(0.7, 0.8, cityNoise(P.xz * 0.2 + seed * 13.0));
-    vec3 roof = mix(vec3(0.42, 0.40, 0.36), vec3(0.5, 0.48, 0.43), stain);
-    diffuseColor.rgb = mix(roof, vec3(0.34, 0.33, 0.31), patchy * 0.35);
-    cityRough = 0.08;
-  } else if (n.y > 0.25) {
-    // Terracotta tiles: horizontal courses, staggered barrel tiles, shadowed overlaps.
-    vec2 th = normalize(vec2(-n.z, n.x));
-    float u = dot(P.xz, th);
-    float rows = P.y / 0.1;
-    float row = floor(rows);
-    float cu = u / 0.23 + 0.5 * mod(row, 2.0);
-    vec2 f = fract(vec2(cu, rows));
-    vec2 aa = fwidth(vec2(cu, rows)) + 1e-4;
-    float fade = smoothstep(0.3, 0.7, max(aa.x, aa.y));
-    float tone = cityHash(vec3(floor(cu), row, 13.0));
-    float lap = smoothstep(0.0, 0.3 + aa.y, f.y);
-    float barrel = 0.72 + 0.28 * sin(f.x * 3.14159);
-    float weather = cityFbm(P.xz * 0.5 + 3.0);
-    vec3 base = diffuseColor.rgb * mix(0.8, 1.1, tone) * mix(0.8, 1.05, weather);
-    vec3 tiles = base * mix(0.5, 1.0, lap) * barrel;
-    diffuseColor.rgb = mix(tiles, diffuseColor.rgb * 0.9, fade);
-    cityT = vec3(th.x, 0.0, th.y);
-    cityBump = vec2(cos(f.x * 3.14159) * 0.35, (1.0 - lap) * 0.5) * (1.0 - fade);
-    cityRough = -0.1;
-  } else if (n.y > -0.5) {
-    vec2 t2 = normalize(vec2(-n.z, n.x));
-    cityT = vec3(t2.x, 0.0, t2.y);
-    float u = dot(P.xz, t2);
-    float y = P.y - vCityFacade.w; // height above this building's ground floor
-
-    // --- Ashlar masonry ---
-    float fz0 = floor(vCityFacade.z * 0.5 + 0.01);
-    bool oldStone = fz0 > 0.5 && fz0 < 1.5;
-    float course = oldStone ? 0.44 : 0.36;
-    float cy = P.y / course;
-    float row = floor(cy);
-    float blockLen = oldStone ? 0.6 + 0.75 * cityHash(vec3(row, seed * 17.0, 2.0)) : 0.55 + 0.4 * cityHash(vec3(row, seed * 17.0, 2.0));
-    float cu = u / blockLen + cityHash(vec3(row, 5.0, seed));
-    vec2 sc = vec2(cu, cy);
-    vec2 sf = fract(sc);
-    vec2 saa = fwidth(vec2(u, y)) / vec2(blockLen, course) + 1e-4;
-    float stoneFade = smoothstep(0.12, 0.4, max(saa.x, saa.y));
-    vec2 jw = vec2((oldStone ? 0.012 : 0.007) / blockLen, (oldStone ? 0.013 : 0.009) / course);
-    vec2 bw = vec2((oldStone ? 0.07 : 0.04) / blockLen, (oldStone ? 0.07 : 0.04) / course);
-    vec2 dmin = min(sf, 1.0 - sf);
-    float mortar = max(1.0 - smoothstep(jw.x, jw.x + saa.x, dmin.x), 1.0 - smoothstep(jw.y, jw.y + saa.y, dmin.y));
-    vec2 slope = vec2(cityBevel(sf.x, 1.0 - sf.x, jw.x, bw.x), cityBevel(sf.y, 1.0 - sf.y, jw.y, bw.y));
-    vec2 chisel = floor(vec2(u, y) * 24.0);
-    cityBump = (-slope * 0.7 + (vec2(cityHash(vec3(chisel, 1.0)), cityHash(vec3(chisel, 2.0))) - 0.5) * 0.22) * (1.0 - stoneFade);
-
-    float tone = cityHash(vec3(floor(cu), row, seed * 31.0));
-    float patina = cityFbm(vec2(u * 0.15, y * 0.25) + seed * 11.0);
-    vec3 base = diffuseColor.rgb * (oldStone ? mix(0.8, 1.02, patina) * vec3(1.0, 0.98, 0.95) : vec3(mix(0.9, 1.04, patina)));
-    vec3 stone = base * (oldStone ? mix(0.8, 1.1, tone) : mix(0.88, 1.08, tone));
-    float grain = cityNoise(vec2(u,y)*29.0);
-    float erosion = cityFbm(vec2(u,y)*3.1+seed);
-    stone *= (.84+.27*erosion+.15*grain);
-    stone *= mix(vec3(.66,.58,.45),vec3(1.),smoothstep(.0,.94,y+erosion*.48));
-    stone = mix(stone, base * vec3(.61,.55,.47), mortar);
-    cityBump *= .38;
-    diffuseColor.rgb = mix(stone, base * 0.98, stoneFade);
-    diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.0, 1.3, y)); // street grime
-    // Sodium street lamps every ~28 m wash the stone orange, fading up the facade.
-    float pool = 0.5 + 0.5 * cos(u * 6.2832 / 28.0 + seed * 6.0);
-    cityWash = (1.0 - smoothstep(1.5, 12.0, y)) * (0.25 + 0.75 * pool * pool);
-    // Warm reflected light behind the iron sconces on every third pier.
-    if (oldStone) {
-      float along = mod(u+4.8,9.6)-4.8;
-      vec2 delta = vec2(along,y-2.55);
-      cityWash += 2.4*exp(-dot(delta,delta)*1.5);
-    }
-    cityRough = mortar * 0.1;
-
-    float density = vCityFacade.y;
-    // aFacade.z = shop (0 / 1) + 2 * style: 0 modern, 1 Old City, 2 historic, 3 downtown.
-    float fStyle = floor(vCityFacade.z * 0.5 + 0.01);
-    bool isOld = fStyle > 0.5 && fStyle < 1.5, isHist = fStyle > 1.5 && fStyle < 2.5, isDown = fStyle > 2.5;
-    bool shopFloor = vCityFacade.z - fStyle * 2.0 > 0.5 && y < uFloorHeight * 1.05;
-    if (density > 0.0 && shopFloor) {
-      // --- Ground-floor shops ---
-      float sb = isOld ? 3.2 : isDown ? 4.8 : 4.2;
-      float su = u / sb;
-      float sid = floor(su);
-      vec2 sp = vec2((fract(su) - 0.5) * sb, y);
-      float aam = fwidth(u) + 1e-4;
-      // The opening: a rectangle, or (Old City) a round-arched souk shop.
-      vec2 hsS = isOld ? vec2(1.1, 1.3) : isDown ? vec2(2.0, 1.25) : vec2(1.55, 1.15);
-      vec2 pS = vec2(sp.x, sp.y - (isOld ? 1.3 : 1.45));
-      vec2 qS = abs(pS) - hsS;
-      float dS = length(max(qS, 0.0)) + min(max(qS.x, qS.y), 0.0);
-      if (isOld && pS.y > hsS.y - hsS.x) dS = length(vec2(pS.x, pS.y - (hsS.y - hsS.x))) - hsS.x;
-      float front = 1.0 - smoothstep(-aam, aam, dS);
-      float surround = (1.0 - smoothstep(-aam, aam, dS - (isOld ? 0.2 : 0.15))) - front;
-      float signBand = isOld ? 0.0 : cityBox(vec2(sp.x, sp.y - 2.95), vec2(isDown ? 2.2 : 1.75, isDown ? 0.3 : 0.22), aam);
-      float h1 = cityHash(vec3(sid, seed, 4.0));
-      float shut = step(mix(isDown ? .92 : .72,.24,uNight),cityHash(vec3(sid,seed,5.)));
-      // The wall tangent points left when seen from the pavement.
-      vec2 local = vec2(.5,-.5)*pS/hsS+.5;
-      vec2 tile = vec2(mod(floor(h1*8.),4.),floor(h1*2.));
-      vec2 uvShop = vec2(.012,.155)+clamp(local,.0,1.)*vec2(.976,.835);
-      vec2 uvSign = clamp(vec2(.5-sp.x/(isDown?4.4:3.5),.5-(y-2.95)/(isDown?.6:.44)),.0,1.);
-      uvSign = vec2(.01,.012)+uvSign*vec2(.98,.116);
-      vec2 tex = (tile+mix(uvShop,uvSign,step(.5,signBand)))*.25;
-      tex.y=1.-tex.y-.5*shut;
-      vec3 display = texture2D(uBazaar,tex).rgb;
-      float visible = 1.-smoothstep(.09,.32,aam);
-      float ring = max(0.,surround);
-      float joint = isOld && pS.y>.2 ? atan(pS.y-.2,pS.x)*4.138 : y*2.9;
-      float seam = smoothstep(.425,.5,abs(fract(joint)-.5))*visible;
-      vec3 trim = base*mix(.92,1.22,cityHash(vec3(floor(joint),sid,seed)))*(1.-.49*seam);
-      diffuseColor.rgb=mix(diffuseColor.rgb,trim,ring);
-      float recess = smoothstep(-.16,.0,dS);
-      vec3 panel=mix(vec3(.092,.068,.048),display,visible)*(1.-.74*recess);
-      diffuseColor.rgb=mix(diffuseColor.rgb,panel,max(front,signBand));
-      cityBump *= 1.-max(front,signBand);
-      cityWin=front*(1.-shut)*.4;
-      displayLight=display*visible*(front*(1.-shut)*(.58+1.37*uNight)+signBand*(.3+.5*uNight));
-    } else if (density > 0.0) {
-      // --- Windows ---
-      float bay = isOld ? 5.2 : isHist ? mix(4.2, 3.4, density) : isDown ? 3.5 : mix(4.4, 3.2, density);
-      vec2 cell = vec2(u / bay, y / uFloorHeight);
-      vec2 id = floor(cell);
-      vec2 f = fract(cell) - 0.5;
-      vec2 aa = fwidth(cell) + 1e-4;
-      float aam = max(aa.x * bay, aa.y * uFloorHeight);
-      vec2 pm = vec2(f.x * bay, (f.y + 0.04) * uFloorHeight);
-      vec2 hs = isOld ? vec2(0.36, 0.62) : isHist ? vec2(0.46, 0.98) : isDown ? vec2(0.8, 0.88) : vec2(0.55, 0.8);
-      bool arched = isOld || (isHist && cityHash(vec3(seed, 3.0, 9.0)) > 0.4) || (!isDown && !isHist && cityHash(vec3(seed, 3.0, 9.0)) > 0.55);
-      vec2 q = abs(pm) - hs;
-      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-      float springY = hs.y - hs.x;
-      if (arched && pm.y > springY) d = length(vec2(pm.x, pm.y - springY)) - hs.x;
-      float present = step(isOld ? 0.5 : 0.1, cityHash(vec3(id, seed * 7.0)));
-      float opening = (1.0 - smoothstep(-aam, aam, d)) * present;
-      float surround = (1.0 - smoothstep(-aam, aam, d - 0.1)) * present - opening;
-      float sill = cityBox(vec2(pm.x, pm.y + hs.y + 0.05), vec2(hs.x + 0.12, 0.05), aam) * present;
-
-      // Shutters: this building's color, open beside the window or closed over it.
-      float sh = cityHash(vec3(seed, 8.0, 1.0));
-      bool hasShutters = isHist || (!isOld && !isDown && sh > 0.4 && !arched);
-      vec3 shutterCol = isHist
-        ? (sh > 0.75 ? vec3(0.1, 0.26, 0.16) : sh > 0.5 ? vec3(0.12, 0.25, 0.38) : sh > 0.25 ? vec3(0.1, 0.33, 0.33) : vec3(0.26, 0.15, 0.08))
-        : sh > 0.8 ? vec3(0.1, 0.2, 0.13) : sh > 0.62 ? vec3(0.13, 0.2, 0.28) : vec3(0.22, 0.13, 0.07);
-      float louver = 0.75 + 0.25 * step(0.4, fract(pm.y * 14.0));
-      float closed = hasShutters ? step(cityHash(vec3(id, seed + 2.0)), mix(0.25, 0.6, uNight)) : 0.0;
-      float leaves = hasShutters ? cityBox(vec2(abs(pm.x) - hs.x * 1.5 - 0.12, pm.y), vec2(hs.x * 0.5, hs.y), aam) * present * (1.0 - closed) : 0.0;
-
-      // Recess: the reveal shades the top and one side of the glass.
-      float reveal = max(smoothstep(hs.y - 0.3, hs.y, pm.y), smoothstep(hs.x - 0.2, hs.x, -pm.x));
-      float curtain = step(0.8, cityHash(vec3(id, seed + 9.0)));
-      vec3 glass = mix(vec3(0.035, 0.04, 0.045), vec3(0.3, 0.26, 0.2), curtain) * mix(1.0, 0.45, reveal);
-
-      float fade = smoothstep(0.25, 0.6, max(aa.x, aa.y));
-      float avg = (2.0 * hs.x / bay) * (2.0 * hs.y / uFloorHeight) * 0.9;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.06, (surround + sill) * (1.0 - fade));
-      diffuseColor.rgb = mix(diffuseColor.rgb, shutterCol * louver, leaves * (1.0 - fade));
-      float bars = 1.-smoothstep(.018,.035+aam,min(abs(pm.x),abs(pm.y-.19)));
-      float frame = max(bars,smoothstep(-.078,-.04,d))*(1.-smoothstep(.04,.17,aam));
-      float reflection = smoothstep(-.32,.55,normalize(P-cameraPosition).y);
-      glass += vec3(.078,.15,.21)*reflection*(1.-curtain)*(1.-uNight);
-      glass = mix(glass,vec3(.021,.018,.014),frame);
-      vec3 inOpening = mix(glass, shutterCol * louver, closed);
-      float cover = mix(opening, avg, fade);
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(inOpening, glass, fade), cover);
-      cityWin = cover * (1.0 - closed);
-      cityBump *= 1.0 - max(opening, leaves);
-      // Historic neighbourhoods: iron balconies under some upper-floor windows (a railing of
-      // thin bars and its shadow on the stone); the Old City: an iron grille over the glass.
-      if (isHist && id.y >= 1.0 && cityHash(vec3(id.x, seed, 21.0)) < 0.35) {
-        vec2 rp = vec2(pm.x, pm.y + hs.y - 0.45);
-        float rail = cityBox(rp, vec2(hs.x + 0.35, 0.45), aam);
-        float bars = max(step(0.82, fract(pm.x * 7.0)), max(1.0 - smoothstep(0.03, 0.05 + aam, abs(rp.y - 0.42)), 1.0 - smoothstep(0.03, 0.05 + aam, abs(rp.y + 0.42))));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.06, 0.06), rail * bars * (1.0 - fade));
-        diffuseColor.rgb *= 1.0 - 0.3 * cityBox(vec2(pm.x, rp.y + 0.55), vec2(hs.x + 0.35, 0.1), aam) * (1.0 - fade);
-      }
-      if (isOld) {
-        float grille = max(step(0.85, fract(pm.x * 5.0)), step(0.85, fract(pm.y * 5.0)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), opening * grille * (1.0 - fade) * 0.8);
-      }
-      float lit = step(1.0 - cityLitRate, cityHash(vec3(id, n.x * 3.0 + n.z * 5.0 + seed * 97.0)));
-      cityLit = mix((1.-frame) * opening * (1.0 - closed) * lit, avg * cityLitRate * 0.6, fade);
-    }
-  }
-}`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        /* glsl */ `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor + cityRough, 0.0, 1.0);
-roughnessFactor = mix(roughnessFactor, 0.12, cityWin);`,
-      )
-      .replace(
-        '#include <metalnessmap_fragment>',
-        /* glsl */ `#include <metalnessmap_fragment>
-metalnessFactor = max(metalnessFactor, cityMetal);`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        /* glsl */ `#include <normal_fragment_maps>
-{
-  vec3 tV = normalize((viewMatrix * vec4(cityT, 0.0)).xyz);
-  vec3 uV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-  normal = normalize(normal + tV * cityBump.x + uV * cityBump.y);
-}`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        /* glsl */ `#include <emissivemap_fragment>
-{
-  float tint = cityHash(vec3(floor(vCityWorldPos.y / uFloorHeight), vCityFacade.x * 53.0, 1.0));
-  // Mostly warm incandescent-looking light, the odd cool fluorescent kitchen.
-  vec3 warm = mix(vec3(1.0, 0.64, 0.32), vec3(0.85, 0.9, 1.0), step(0.9, tint));
-  totalEmissiveRadiance += displayLight;
-  totalEmissiveRadiance += cityLit * uNight * warm * mix(0.8, 1.4, tint);
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.55, 0.22) * cityWash * uNight * 0.55;
-}`,
-      );
-  };
-  return mat;
-}
 
 /**
  * Land around the modelled area. At night it fills with the rest of the city's street
@@ -1924,9 +1609,9 @@ float surfRough = 0.0;
 #if defined(SURF_PAVING)
   // 60 x 40 cm slabs, running bond.
   vec2 cell = vec2(p.x / 0.8, p.y / 0.5);
+  vec2 aa = fwidth(cell) + 1e-4; // before the bond offset, whose jumps would show as dashes
   cell.x += 0.5 * mod(floor(cell.y), 2.0);
   vec2 f = fract(cell);
-  vec2 aa = fwidth(cell) + 1e-4;
   float fade = smoothstep(0.15, 0.45, max(aa.x, aa.y));
   vec2 dmin = min(f, 1.0 - f);
   float joint = max(1.0 - smoothstep(0.012, 0.012 + aa.x, dmin.x), 1.0 - smoothstep(0.018, 0.018 + aa.y, dmin.y));
@@ -1961,7 +1646,7 @@ float surfRough = 0.0;
   // Smoother binder-rich patches and polished wheel paths (broad areas only: single sub-pixel
   // grains catching the sun made fireflies that bloom turned into flashes).
   float sealed = smoothstep(0.55, 0.8, cityFbm(p * 0.35 + 9.0));
-  surfRough = -0.1 * mottle - 0.22 * sealed;
+  surfRough = -0.04 * mottle - 0.1 * sealed;
 #elif defined(SURF_CURB)
   float seg = fract((p.x + p.y) / 0.9);
   float joint = 1.0 - smoothstep(0.0, 0.03 + fwidth((p.x + p.y) / 0.9), min(seg, 1.0 - seg));
@@ -2015,8 +1700,8 @@ normal = normalize(normal + normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xy
 export function createCityMaterials(uniforms, options = {}) {
   const o = { ...DEFAULT_CITY_OPTIONS, ...options };
   const materials = {
-    stone: createStoneMaterial(uniforms, o.floorHeight),
-    silhouette: new THREE.MeshLambertMaterial({ vertexColors: true }),
+    stone: createStoneMaterial(uniforms, o.floorHeight, { rooms: o.rooms !== false }),
+    silhouette: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }) /* Lambert ignores the image-based light */,
     park: createSurfaceMaterial('grass', COLORS.park, { offset: -3 }),
     paving: createSurfaceMaterial('paving', COLORS.paving, { offset: -7, uniforms }),
     curb: createSurfaceMaterial('curb', COLORS.curb, { roughness: 0.85, offset: -11, uniforms }),
@@ -2035,7 +1720,10 @@ export function createCityMaterials(uniforms, options = {}) {
   };
   const geometries = {
     ...Object.fromEntries(Object.entries(gardenModels).map(([name,build])=>[name,build()])),
+    ...Object.fromEntries(Object.entries(roofModels).map(([name, build]) => [name, build()])),
+    ...Object.fromEntries(Object.entries(streetModels).map(([name, build]) => [name, build()])),
     ...createStreetPropGeometries(),
+    gardenPergola: gardenModels.pergola(), // 'pergola' is the small one on the roofs
     cafe: cafeGeometry(),
     balcony: balconyGeometry(),
     arch: archGeometry(),
@@ -2108,6 +1796,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       mesh('Curbs', 'curb', drapeSolid(merged, terrain, 0.04, 6), false, true);
       merged.dispose();
     }
+    for (const [x0, z0, x1, z1] of (level === 'near' && chunk.street?.kit?.crossings) || []) geos.marking.push(ribbonGeometry([x0, z0, x1, z1], 0.27, 0));
     layer('Roads', geos.asphalt, 'asphalt', 0.06);
     if (level === 'near') layer('Markings', geos.marking, 'marking', 0.08);
   }
@@ -2117,7 +1806,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     : level === 'medium' ? chunk.buildings.map((b) => simplifiedBuilding(b, 1))
     : chunk.buildings.filter((b) => b.area >= 40 && b.kind === 'building').map((b) => simplifiedBuilding(b, 3, { keepHoles: false, keepRoof: false }));
   if (source.length) {
-    const geos = source.map((b) => extrudeBuilding(b, terrain));
+    const geos = source.map((b) => extrudeBuilding(b, terrain, { parapets: level !== 'far' }));
     const geo = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
     mesh('Buildings', level === 'far' ? 'silhouette' : 'stone', geo, level !== 'far', level !== 'far');
@@ -2136,9 +1825,14 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
       });
       parts.push({ type: 'instances', name, material, geometry, count: items.length, matrices, colors, cast, receive, detail });
     };
-    inst('Balconies','props','balcony',balconies(source),{detail:true});
+    const hung = wallDetails(source, terrain);
+    inst('Balconies', 'props', 'balcony', hung.balconies, { detail: true });
+    inst('StoneBalconies', 'trim', 'balconyStone', hung.stone, { detail: true });
+    inst('Condensers', 'trim', 'condenser', hung.acs, { detail: true });
+    inst('RainPipes', 'ac', 'box', hung.pipes, { detail: true, cast: false });
+    for (const [key, items] of Object.entries(chunk.roofProps.items ?? {})) inst(key, 'trim', key, items, { detail: key !== 'stairHead' });
     for(const [key,items] of Object.entries(chunk.landscape?.items??{})){
-      inst(key,'props',key,items,{detail:true,cast:key!=='grasses'});
+      inst(key,'props',key==='pergola'?'gardenPergola':key,items,{detail:true,cast:key!=='grasses'});
     }
     const fittings = wallFittings(source, terrain);
     inst('Archways', 'trim', 'arch', fittings.arches, {detail:true});
@@ -2155,6 +1849,7 @@ export function buildChunkParts(chunk, { terrain = FLAT_TERRAIN, level = 'near' 
     const st = chunk.street;
     if (st) {
       const item = (p, color = 0xffffff) => ({ x: p.x, y: p.y, z: p.z, sx: p.s, sy: p.s, sz: p.s, ry: p.ry, color });
+      for (const [key, items] of Object.entries(st.kit?.items ?? {})) inst(key, 'trim', key, items, { detail: true, cast: key !== 'manhole' && key !== 'gully' });
       inst('Cafes','props','cafe',(st.cafes??[]).map(p=>item(p)),{detail:true});
       inst('Lanterns', 'props', 'lamp', st.lamps.map((l) => item(l)), { detail: true });
       inst('Benches', 'props', 'bench', st.benches.map((b) => item(b)), { detail: true });
@@ -2191,9 +1886,15 @@ export function assembleChunk(parts, M, name = 'Chunk') {
   const group = new THREE.Group();
   group.name = name;
   const owned = [];
-  const detailMeshes = [];
+  const detailMeshes = [], lods = [];
   for (const part of parts) {
     let obj;
+    if (part.type === 'instances' && LOD[part.geometry]) {
+      const batch = new LodBatch(part, M.geometries, M[part.material], LOD[part.geometry]);
+      lods.push(batch);
+      group.add(...batch.meshes);
+      continue;
+    }
     if (part.type === 'mesh') {
       owned.push(part.geometry);
       part.geometry.computeBoundingSphere();
@@ -2222,6 +1923,7 @@ export function assembleChunk(parts, M, name = 'Chunk') {
   return {
     group,
     detailMeshes,
+    lods,
     dispose() {
       for (const g of owned) g.dispose();
       group.traverse((obj) => obj.isInstancedMesh && obj.dispose());
@@ -2276,7 +1978,7 @@ export function unpackChunkParts(parts) {
  */
 export function createGroundMaterial(uniforms, { mask, maskRect }) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  mat.customProgramCacheKey = () => 'world-ground-v2';
+  mat.customProgramCacheKey = () => 'world-ground-v5';
   const paving = new THREE.Color(COLORS.ground);
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
@@ -2314,9 +2016,9 @@ vec2 groundBump = vec2(0.0);
 
   // Paving: 80 x 50 cm slabs in running bond.
   vec2 cell = vec2(p.x / 0.8, p.y / 0.5);
+  vec2 aa = fwidth(cell) + 1e-4; // before the bond offset, whose jumps would show as dashes
   cell.x += 0.5 * mod(floor(cell.y), 2.0);
   vec2 f = fract(cell);
-  vec2 aa = fwidth(cell) + 1e-4;
   float fade = smoothstep(0.15, 0.45, max(aa.x, aa.y));
   vec2 dmin = min(f, 1.0 - f);
   float joint = max(1.0 - smoothstep(0.012, 0.012 + aa.x, dmin.x), 1.0 - smoothstep(0.018, 0.018 + aa.y, dmin.y));
@@ -2338,15 +2040,32 @@ vec2 groundBump = vec2(0.0);
   vec2 tilt = (vec2(cityHash(vec3(slabId, 11.0)), cityHash(vec3(slabId, 12.0))) - 0.5) * 0.09 * worn * (1.0 - smoothstep(0.03, 0.1, max(aa.x, aa.y)));
 
   // Hillside: dry grass and terra rossa, limestone showing through on steeper slopes.
-  float n1 = cityFbm(p * 0.012), n2 = cityFbm(p * 0.09 + 7.0), n3 = cityHash(vec3(floor(p * 2.0), 9.0));
+  float n1 = cityFbm(p * 0.012), n2 = cityFbm(p * 0.09 + 7.0), n3 = cityNoise(p * 5.0);
   vec3 grass = vec3(0.26, 0.24, 0.13), earth = vec3(0.33, 0.2, 0.12), rock = vec3(0.44, 0.42, 0.37);
   vec3 nat = mix(grass, earth, smoothstep(0.4, 0.75, n1));
   float slope = 1.0 - smoothstep(0.88, 0.97, vGUp);
   nat = mix(nat, rock, clamp(smoothstep(0.64, 0.82, n2) * 0.3 + slope * 0.7, 0.0, 1.0));
   nat *= mix(0.9, 1.06, n3 * (1.0 - fade));
+  // Terraces: dry-stone walls following the contours, soil and grass between them.
+  float steep = smoothstep(0.03, 0.09, 1.0 - vGUp);
+  float th = vGPos.y / 2.6 + 0.35 * cityFbm(p * 0.02), tf = fract(th), ta = fwidth(th) + 1e-4;
+  float terrace = (1.0 - smoothstep(0.12, 0.16 + ta, abs(tf - 0.5) * 2.0)) * step(0.32, cityNoise(p * 0.035 + floor(th) * 3.1)) * (1.0 - smoothstep(0.2, 0.7, ta));
+  nat = mix(nat * mix(0.86, 1.1, tf), vec3(0.5, 0.46, 0.38) * (0.7 + 0.5 * cityNoise(p * 2.2)), terrace * steep * 0.8);
+  // Low scrub: dark clumps, denser in the folds of the land.
+  float scrubN = cityNoise(p * 0.42) * 0.6 + cityNoise(p * 1.1 + 9.0) * 0.4;
+  float scrub = smoothstep(0.6, 0.68, scrubN + 0.22 * (cityFbm(p * 0.02 + 40.0) - 0.45));
+  nat = mix(nat, vec3(0.105, 0.125, 0.06) * (0.7 + 0.6 * cityNoise(p * 3.7)), scrub * 0.85);
 
+  // Yards and gaps between buildings, away from streets: trodden earth, weeds, broken paving.
+  float yard = (1.0 - smoothstep(0.02, 0.2, footfall)) * smoothstep(0.34, 0.56, cityFbm(p * 0.045 + 20.0));
+  vec3 soil = mix(vec3(0.40, 0.32, 0.225), vec3(0.265, 0.255, 0.14), smoothstep(0.42, 0.62, cityFbm(p * 0.16 + 5.0)));
+  soil *= mix(0.72, 1.12, cityFbm(p * 0.9)) * mix(1.0, 0.7 + 0.6 * cityNoise(p * 9.0), 1.0 - fade);
+  pave = mix(pave, soil, yard);
+  groundRough *= 1.0 - yard;
+  // Nobody paves a hillside: open slopes stay natural inside the city too.
+  groundCity *= 1.0 - steep * (1.0 - smoothstep(0.05, 0.3, footfall));
   diffuseColor.rgb = mix(nat, pave, groundCity);
-  groundBump = (vec2(cityBevel(f.x, 1.0 - f.x, 0.012, 0.05), cityBevel(f.y, 1.0 - f.y, 0.018, 0.07)) * -0.3 * (1.0 - fade) + tilt) * groundCity;
+  groundBump = (vec2(cityBevel(f.x, 1.0 - f.x, 0.012, 0.05), cityBevel(f.y, 1.0 - f.y, 0.018, 0.07)) * -0.3 * (1.0 - fade) + tilt) * groundCity * (1.0 - yard);
 }`,
       )
       .replace(

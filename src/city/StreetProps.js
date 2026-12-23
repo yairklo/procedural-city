@@ -1,4 +1,4 @@
-import { isJaffa, isMarketLane, nearLine } from './Boulevard.js';
+import { balconyFarGeometry, isJaffa, isMarketLane, nearLine } from './Boulevard.js';
 // Jerusalem street furniture and trees, placed per map chunk:
 //   - black iron street lanterns along streets (both sides, staggered) and pedestrian ways;
 //   - stone benches along pedestrian streets and in parks / plazas;
@@ -201,6 +201,7 @@ export function createStreetPropGeometries() {
   return {
     lamp: lampGeometry(),
     lampFar: lampFarGeometry(),
+    balconyFar: balconyFarGeometry(),
     bench: benchGeometry(),
     bollard: bollardGeometry(),
     wallLantern: wallLanternGeometry(),

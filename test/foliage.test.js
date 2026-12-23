@@ -66,7 +66,7 @@ test('foliage shader edits all find their place in the three.js shaders', async 
   const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
   mat.onBeforeCompile(shader);
   for (const s of ['foliageSway(transformed', 'vLeafTint = mix']) assert.ok(shader.vertexShader.includes(s), s);
-  for (const s of ['leafEdge', 'RE_Direct_Foliage', 'uAoPass > 0.5', 'roughnessFactor = vSurf.x', 'metalnessFactor = vSurf.y', '*= vLeafTint', 'vGlow * (']) assert.ok(shader.fragmentShader.includes(s), s);
+  for (const s of ['leafEdge', 'RE_Direct_Foliage', 'roughnessFactor = vSurf.x', 'metalnessFactor = vSurf.y', '*= vLeafTint', 'vGlow * (']) assert.ok(shader.fragmentShader.includes(s), s);
   const depth = { uniforms: {}, vertexShader: ShaderLib.depth.vertexShader, fragmentShader: ShaderLib.depth.fragmentShader };
   mat.userData.depthMaterial.onBeforeCompile(depth);
   assert.ok(depth.vertexShader.includes('foliageSway(transformed') && depth.fragmentShader.includes('vLeaf <= 0.0'));

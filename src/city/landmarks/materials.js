@@ -41,13 +41,11 @@
  * standard material's main) weakens the fog by up to 80%.
  */
 export const LIT_FOG = /* glsl */ `#ifdef USE_FOG
-  #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-  #else
-    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
-  #endif
-  fogFactor *= 1.0 - 0.8 * clamp(dot(totalEmissiveRadiance, vec3(0.3, 0.5, 0.2)) * 2.0, 0.0, 1.0);
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  {
+    vec4 haze = cityHaze(); // render/atmosphere.js
+    haze.a *= 1.0 - 0.8 * clamp(dot(totalEmissiveRadiance, vec3(0.3, 0.5, 0.2)) * 2.0, 0.0, 1.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze.rgb, haze.a);
+  }
 #endif`;
 
 /** Shared by every landmark material: time and the festival switch (LandmarkLayer.update). */
@@ -57,7 +55,7 @@ import * as THREE from 'three';
 
 export function createLandmarkMaterial(uniforms, show = createShowUniforms()) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
-  mat.customProgramCacheKey = () => 'landmark-stone-v4';
+  mat.customProgramCacheKey = () => 'landmark-stone-v5';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.uniforms.uLmTime = show.uLmTime;
@@ -94,6 +92,8 @@ float lmNoise(vec2 p) {
 float lmRough = 0.88;
 float lmMetal = 0.0;
 float lmStone = 0.0;
+vec2 lmBump = vec2(0.0);
+vec3 lmT = vec3(1.0, 0.0, 0.0);
 {
   float style = floor(vStone.z + 0.5);
   vec3 n = normalize(vLmNormal);
@@ -109,10 +109,17 @@ float lmStone = 0.0;
     float u = fc.x / len + lmHash(vec2(row, 9.7));
     float col = floor(u);
     vec2 f = vec2(fract(u), fract(fc.y / course));
-    vec2 edge = min(f, 1.0 - f) * vec2(len, course);          // meters to the nearest joint
+    vec2 edge = min(f, 1.0 - f) * vec2(len, course) + (lmNoise(fc * 7.0) - 0.5) * 0.02; // meters to the nearest, worn joint
     float joint = 1.0 - smoothstep(0.012, 0.03 + aa.x * 1.5, min(edge.x, edge.y));
     float h = lmHash(vec2(col, row));
-    vec3 tint = mix(vec3(0.93, 0.9, 0.84), vec3(1.05, 1.0, 0.9), h);
+    vec3 tint = mix(vec3(0.84, 0.81, 0.76), vec3(1.07, 1.03, 0.95), h);
+    if (vertical) {
+      // Rounded edges and a chiselled face, fading where a pixel covers more than the detail.
+      lmT = vec3(-n.z, 0.0, n.x);
+      float px = max(aa.x, aa.y), shape = 1.0 - smoothstep(0.05, 0.2, px), fine = 1.0 - smoothstep(0.01, 0.05, px);
+      vec2 slope = vec2((f.x < 0.5 ? 1.0 : -1.0) * (1.0 - smoothstep(0.01, 0.06, edge.x)), (f.y < 0.5 ? 1.0 : -1.0) * (1.0 - smoothstep(0.01, 0.06, edge.y)));
+      lmBump = -slope * 0.42 * shape + (vec2(lmNoise(fc * 13.0), lmNoise(fc * 13.0 + 31.0)) - 0.5) * 0.55 * fine + (vec2(h, lmHash(vec2(row, col))) - 0.5) * 0.12 * shape;
+    }
     if (h > 0.86) tint *= vec3(1.02, 0.94, 0.8);                // a few honey-coloured stones
     if (h < 0.08) tint *= 0.86;                                 // and some weathered dark ones
     float margin = 0.0;
@@ -124,7 +131,7 @@ float lmStone = 0.0;
     float grain = lmNoise(fc * 3.0) * 0.08 + lmNoise(fc * 17.0) * 0.05;
     float streak = smoothstep(0.55, 1.0, lmNoise(vec2(fc.x * 1.7, fc.y * 0.08))) * 0.12;
     diffuseColor.rgb *= tint * (1.0 - grain - streak);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, joint * (vertical ? 1.0 : 0.6));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.56, 0.48), joint * (vertical ? 1.0 : 0.6) * (1.0 - smoothstep(0.08, 0.3, max(aa.x, aa.y))));
     lmRough = 0.9 - 0.1 * margin;
   } else if (style < 2.5) {
     // Lead: grey, seams every ~0.9 m around the dome, slightly metallic.
@@ -196,6 +203,8 @@ float lmStone = 0.0;
       .replace('#include <fog_fragment>', LIT_FOG)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = lmRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = lmMetal;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  normal = normalize(normal + normalize((viewMatrix * vec4(lmT, 0.0)).xyz) * lmBump.x + normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) * lmBump.y);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   // Night floodlighting by profile (see the header).
   {

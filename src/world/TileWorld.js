@@ -516,7 +516,10 @@ export class TileWorld {
   updateCamera(camera) {
     const p = camera.position;
     const d2 = this.o.propDrawDistance ** 2;
+    const lodScale = this.o.propDrawDistance / 320;
+    let budget = 6; // batches repacked per frame, so a fast flight never hitches
     for (const cell of this.cells.values()) {
+      for (const b of cell.view?.lods ?? []) if (budget > 0 || !b.last) budget -= b.update(p, lodScale) ? 1 : 0;
       for (const m of cell.view?.detailMeshes ?? []) {
         const limit = m.name==='grasses' || m.name==='roseBed' ? 100 :
           m.name==='gardenWall' || m.name==='entrance' || m.name==='balcony' ? 165 : this.o.propDrawDistance;

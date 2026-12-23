@@ -434,20 +434,11 @@ export function createFoliageMaterial(uniforms) {
     vertexColors: true, roughness: 0.75, metalness: 0.1,
     map: foliageAtlas(), alphaTest: CUT, alphaToCoverage: true, side: THREE.DoubleSide,
   });
-  // The ambient-occlusion pass redraws the scene with one override material that knows nothing
-  // about leaf shapes: every card would occlude as a solid rectangle. This material draws
-  // itself there instead and writes its normals.
-  mat.allowOverride = false;
-  const aoPass = { value: 0 };
-  mat.onBeforeRender = (renderer, scene) => {
-    time.value = (performance.now() / 1000) % 3600;
-    aoPass.value = scene?.overrideMaterial ? 1 : 0;
-  };
+  mat.onBeforeRender = () => { time.value = (performance.now() / 1000) % 3600; };
   mat.customProgramCacheKey = () => 'foliage-v1';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.uniforms.uWindTime = time;
-    shader.uniforms.uAoPass = aoPass;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute float aGlow;\nattribute vec3 aSurf;\nvarying float vGlow;\nvarying vec3 vSurf;\nvarying vec3 vLeafTint;\n${WIND}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -461,18 +452,15 @@ export function createFoliageMaterial(uniforms) {
     transformed += foliageSway(transformed, abs(aSurf.z), fRoot);
   }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uAoPass;\nvarying float vGlow;\nvarying vec3 vSurf;\nvarying vec3 vLeafTint;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying float vGlow;\nvarying vec3 vSurf;\nvarying vec3 vLeafTint;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vLeafTint;')
       // Alpha sharpened to one pixel, so 4x MSAA resolves the leaf edge.
       .replace('#include <alphatest_fragment>', /* glsl */ `
   float leafEdge = (diffuseColor.a - ${CUT.toFixed(2)}) / max(fwidth(diffuseColor.a), 0.001) + 0.5;
   diffuseColor.a = vSurf.z > 0.0 ? clamp(leafEdge, 0.0, 1.0) : 1.0;
-  if (diffuseColor.a < mix(0.02, 0.5, uAoPass)) discard;`)
+  if (diffuseColor.a < 0.02) discard;`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-  if (abs(vSurf.z) > 0.001) { normal = normalize(vNormal); nonPerturbedNormal = normal; }
-  // Leaves present themselves face-on to the occlusion pass: neighbouring cards would otherwise
-  // block each other completely and turn the inside of every crown black.
-  if (uAoPass > 0.5) { gl_FragColor = vec4((abs(vSurf.z) > 0.001 ? vec3(0.0, 0.0, 1.0) : normal) * 0.5 + 0.5, 1.0); return; }`)
+  if (abs(vSurf.z) > 0.001) { normal = normalize(vNormal); nonPerturbedNormal = normal; }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vSurf.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = vSurf.y;')
       // Every light (already shadowed, whatever cascade it came from) also passes through leaves.

@@ -28,9 +28,10 @@ export function nearLine(a, x, z, radius) {
   return false;
 }
 
-// Local frame for the overhead tram line: plain tubes with linear vertex colours.
-// (Repeated street models are built with propKit, see FoliageKit.js.)
-function assembly() {
+// A reusable local frame for compound street assets with the plain 'trim' material. Parts are
+// baked once, with face normals and linear vertex colours, then repeated as instances.
+// Models for the 'props' material (plants, lamps, balconies) use propKit, see FoliageKit.js.
+export function assembly() {
   const parts = [];
   function add(g, hex) {
     g.deleteAttribute('uv');
@@ -40,6 +41,9 @@ function assembly() {
     for (let i = 0; i < n; i++) color.toArray(colors, 3 * i);
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     parts.push(g);
+  }
+  function box(x, y, z, w, h, d, color) {
+    add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), color);
   }
   function beam(a, b, r, color) {
     const dir = b.clone().sub(a);
@@ -53,7 +57,7 @@ function assembly() {
     for (const g of parts) g.dispose();
     return geometry;
   }
-  return { beam, bake };
+  return { add, box, beam, bake };
 }
 
 /** Stone balcony on scrolled corbels, with a slim iron rail and a terracotta trough of geraniums. */
@@ -90,6 +94,19 @@ export function balconyGeometry() {
   k.use('clay');
   k.lathe(0.95, 0.095, 0.5, [[0.1, 0], [0.14, 0.2], [0.16, 0.21], [0.16, 0.25], [0.12, 0.25]], 8, 0xa9765c);
   k.tuft(0.95, 0.3, 0.5, 0.42, 0.52, 3, ['rosemary'], { seed: 2, lean: 0.2, flex: 0.25 });
+  return k.bake();
+}
+
+/** The same balcony from a distance: slab, the rail as an even tone, a hint of flowers. */
+export function balconyFarGeometry() {
+  const k = propKit();
+  k.use('stone');
+  k.box(0, 0, 0.39, 2.88, 0.19, 0.88, 0xd4bea0);
+  k.use('iron');
+  k.box(0, 0.56, 0.76, 2.71, 0.5, 0.03, 0x6c6a62);
+  k.use('clay');
+  k.box(-0.53, 0.8, 0.88, 1.0, 0.2, 0.22, 0xa4725a);
+  k.card(V(-0.53, 0.84, 0.92), V(0, 1, 0.15), V(1, 0, 0), 1.1, 0.42, 'geranium', { normal: V(0, 0.5, 0.87), flex: 0.1 });
   return k.bake();
 }
 

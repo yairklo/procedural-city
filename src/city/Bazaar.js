@@ -1,3 +1,4 @@
+import { shopBays } from './facade.js';
 import * as THREE from 'three';
 
 // One mipmapped atlas for the whole city. Each 512px tile reserves 72px for
@@ -135,9 +136,7 @@ export function wallFittings(buildings, terrain) {
       const len=Math.hypot(dx,dz);
       if(len<3) continue;
       const nx=dz/len*Math.sign(area),nz=-dx/len*Math.sign(area);
-      const a=-nz*x+nx*z, end=a-nz*dx+nx*dz;
       const ry=Math.atan2(nx,nz);
-      const lo=Math.min(a,end),hi=Math.max(a,end);
       // Long blank walls have a projecting coping and rainwater leaders.
       // Position them against the end of the wall, clear of the walking line.
       if (b.facade[2]===2 && len>5 && b.kind==='building') {
@@ -155,14 +154,16 @@ export function wallFittings(buildings, terrain) {
           for(let y=floor+.26;y<cornice-.45;y+=1.65) pipe(y,.053,.159,.226,0x302e2a);
         }
       }
-      if(b.facade[2]===3) for(let centre=(Math.ceil((lo+1.32)/3.2-.5)+.5)*3.2; centre<hi-1.32; centre+=3.2){
-        const t=(centre-a)/(end-a);
+      const shops=shopBays(len,1);
+      if(b.facade[2]===3) for(let k=0;k<shops.count;k++){
+        const t=(k+.5)/shops.count;
         const px=x+dx*t,pz=z+dz*t;
         const y=shopLevel(terrain,px,pz,nx,nz,b);
         arches.push({x:px,y,z:pz,ry,sx:1,sy:1,sz:1,color:0xffffff});
       }
-      for(let bay=Math.ceil((Math.min(a,end)+.65)/3.2);bay*3.2<Math.max(a,end)-.65;bay++){
-        const t=(bay*3.2-a)/(end-a), px=x+dx*t,pz=z+dz*t;
+      // Lanterns and flower boxes on the piers between shops.
+      for(let bay=1;bay<shops.count;bay++){
+        const t=bay/shops.count, px=x+dx*t,pz=z+dz*t;
         const ground=terrain.heightAt(px+nx*.55,pz+nz*.55);
         const base=Math.max(ground,b.facade[3]);
         if(base+3.1>b.facade[3]+b.heightAboveGround) continue;
