@@ -17,20 +17,22 @@
 
 import * as THREE from 'three';
 import { bazaarAtlas } from './Bazaar.js';
+import { streetShopAtlas } from './ShopArt.js';
 import { GLSL_LAYOUT } from './facade.js';
 import { GLSL_BEVEL, GLSL_COMMON } from './glsl.js';
 import { sunDirection } from '../render/sun.js';
 
 export function createStoneMaterial(uniforms, floorHeight, { rooms = true } = {}) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0 });
-  const atlas = bazaarAtlas();
-  mat.addEventListener('dispose', () => atlas?.dispose());
-  mat.customProgramCacheKey = () => `jerusalem-stone-v7-${rooms}`;
+  const atlas = bazaarAtlas(), street = streetShopAtlas();
+  mat.addEventListener('dispose', () => { atlas?.dispose(); street?.dispose(); });
+  mat.customProgramCacheKey = () => `jerusalem-stone-v8-${rooms}`;
   const s = sunDirection();
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.uniforms.uBazaar = { value: atlas };
+    shader.uniforms.uStreetShops = { value: street };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aFacade;
@@ -48,6 +50,7 @@ varying vec3 vCityWall;`)
       .replace('#include <common>', `#include <common>
 uniform float uNight;
 uniform sampler2D uBazaar;
+uniform sampler2D uStreetShops;
 varying vec3 vCityPos;
 varying vec3 vCityNormal;
 varying vec4 vCityFacade;
@@ -250,12 +253,20 @@ vec3 cityN = vec3(0.0);      // replaces the wall normal inside openings
       float dI = cityOpening(inner, hsS, isOld);
       float side = smoothstep(0.0, aam * 2.0 + 0.004, dI) * front;
       vec2 local = vec2(0.5, -0.5) * clamp(inner / hsS, -1.0, 1.0) + 0.5; // the tangent points left from the street
-      vec2 tile = vec2(mod(floor(k1 * 8.0), 4.0), floor(k1 * 2.0));
+      vec2 tile = isOld ? vec2(mod(floor(k1 * 8.0), 4.0), floor(k1 * 2.0)) : vec2(floor(k1 * 4.0), floor(fract(k1 * 4.0) * 4.0));
       vec2 uvShop = vec2(0.012, 0.155) + local * vec2(0.976, 0.835);
       vec2 uvSign = vec2(0.01, 0.012) + clamp(vec2(0.5 - sp.x / (2.0 * hsS.x + 0.4), 0.5 - (y - 2.95) / (isDown ? 0.6 : 0.44)), 0.0, 1.0) * vec2(0.98, 0.116);
       vec2 tex = (tile + mix(uvShop, uvSign, step(0.5, signBand))) * 0.25;
-      tex.y = 1.0 - tex.y - 0.5 * shut;
-      vec3 display = texture2D(uBazaar, tex).rgb;
+      tex.y = 1.0 - tex.y - (isOld ? 0.5 * shut : 0.0);
+      // Both are sampled with explicit gradients: tiles and signs jump, their mip level must not.
+      vec2 gx = dFdx(vec2(w, y)) * vec2(0.12, 0.1), gy = dFdy(vec2(w, y)) * vec2(0.12, 0.1);
+      vec3 display = isOld ? textureGrad(uBazaar, tex, gx, gy).rgb : textureGrad(uStreetShops, tex, gx, gy).rgb;
+      if (!isOld && shut > 0.5 && signBand < 0.5) {
+        // A roll-down shutter, dusty at the bottom.
+        float slat = abs(fract(y / 0.09) - 0.5) * 2.0;
+        display = mix(vec3(0.33, 0.34, 0.34), mix(vec3(0.16, 0.23, 0.27), vec3(0.36, 0.33, 0.27), step(0.5, k1)), 0.7) * mix(0.72 + 0.35 * slat, 0.92, smoothstep(0.02, 0.06, aam));
+        display *= mix(vec3(0.75, 0.7, 0.62), vec3(1.0), smoothstep(0.0, 0.9, y));
+      }
       float visible = 1.0 - smoothstep(0.09, 0.32, aam);
       float joint = isOld && pS.y > 0.2 ? atan(pS.y - 0.2, pS.x) * 4.138 : y * 2.9;
       vec3 trim = base * mix(0.86, 1.1, cityHash(vec3(floor(joint), sid, seed))) * (1.0 - 0.45 * smoothstep(0.425, 0.5, abs(fract(joint) - 0.5)) * visible);
