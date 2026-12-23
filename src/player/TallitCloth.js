@@ -73,6 +73,7 @@ export class ClothSolver {
     this.wind = { x: 0, y: 0, z: 0 };
     this.push = { x: 0, y: 0, z: 0 }; // inertia from the character's own acceleration
     this.flutter = 0;
+    this.lift = 0; // upward pull of the air on the free part (m/s2): a run fills the cloth like a sail
     this.time = 0;
   }
 
@@ -135,7 +136,7 @@ export class ClothSolver {
       this.away[p] = far > 0.5 ? 1 : 0;
       const w = Math.min(pull[p] + Math.max(0, far - 0.28) * 26, 0.7 / h), w2 = w * w, c = 0.9 * w;
       const ax = nx * face + rx * 0.35 + push.x + gx * w2 - v[o] * c;
-      const ay = ny * face + ry * 0.35 + push.y - GRAVITY + gy * w2 - v[o + 1] * c;
+      const ay = ny * face + ry * 0.35 + push.y - GRAVITY + this.lift * freedom[p] + gy * w2 - v[o + 1] * c;
       const az = nz * face + rz * 0.35 + push.z + gz * w2 - v[o + 2] * c;
       v[o] += ax * h; v[o + 1] += ay * h; v[o + 2] += az * h;
       x[o] += v[o] * h; x[o + 1] += v[o + 1] * h; x[o + 2] += v[o + 2] * h;
@@ -361,9 +362,11 @@ export class TallitCloth {
       goal[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
     }
     // In a glide the hands hold the cloth open a little inside its side edges; the rest flies past them as wing tips.
-    S.setSpread(s.glide);
+    // Running, the air fills the back: it opens, rises and beats, more the faster he goes. A walk keeps it calm.
+    const stream = smoothstep(2.2, 5, Math.hypot(s.velocity.x, s.velocity.z)) * (1 - s.glide) * (1 - 0.5 * s.air);
+    S.setSpread(Math.round(Math.max(s.glide, 0.45 * stream) * 200) / 200);
     const pull = S.pull, f = S.freedom;
-    const loose = lerp(lerp(5.5, 1.8, s.moving), lerp(4, 11, s.glide), s.air);
+    const loose = lerp(lerp(lerp(5.5, 1.8, s.moving), 0.7, stream), lerp(4, 11, s.glide), s.air);
     for (let p = 0; p < n; p++) pull[p] = 34 * (1 - f[p]) ** 3 + loose * (1 - 0.35 * f[p]);
     if (s.glide > 0.01) for (const [col, hand] of [[COLS - 1, s.handL], [0, s.handR]]) {
       _v.copy(hand).applyMatrix4(toWorld);
@@ -385,8 +388,9 @@ export class TallitCloth {
     const V = s.velocity, sp = Math.hypot(V.x, V.y, V.z), k = sp > 0.01 ? (11 * Math.tanh(sp / 11)) / sp : 0;
     const vy = 5.5 * Math.tanh((V.y * k) / 5.5); // straight up or down it would turn inside out over his head
     const t = S.time, breeze = 0.5 + 0.35 * Math.sin(t * 0.7) + 0.25 * Math.sin(t * 1.9 + 1);
-    S.wind.x = -V.x * k + breeze * 0.9; S.wind.y = -vy; S.wind.z = -V.z * k - breeze * 0.45;
-    S.flutter = 0.6 + 0.85 * Math.min(13, sp);
+    S.wind.x = -V.x * k + breeze * 0.9; S.wind.y = -vy + stream * (1.6 + 1.1 * Math.sin(t * 8.5)); S.wind.z = -V.z * k - breeze * 0.45;
+    S.flutter = (0.6 + 0.85 * Math.min(13, sp)) * (1 + 0.9 * stream);
+    S.lift = stream * (1 - 0.45 * smoothstep(5, 8, sp)) * (7 + 3.5 * Math.sin(t * 8.5 - 0.6) + 1.5 * Math.sin(t * 3.1));
     const lv = this.lastV ?? V, kk = dt > 0 ? -0.45 / dt : 0;
     S.push.x = clamp((V.x - lv.x) * kk, -14, 14); S.push.y = clamp((V.y - lv.y) * kk, -14, 14); S.push.z = clamp((V.z - lv.z) * kk, -14, 14);
     this.lastV = { x: V.x, y: V.y, z: V.z };
