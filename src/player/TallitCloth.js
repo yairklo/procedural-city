@@ -12,7 +12,7 @@
 // grid with a little thickness. The four tassels are pendulums hung from the cloth.
 
 import * as THREE from 'three';
-import { clamp, lerp } from './CharacterGait.js';
+import { clamp, lerp, smoothstep } from './CharacterGait.js';
 
 export const COLS = 25, ROWS = 19;
 const FINE_C = COLS * 2 - 1, FINE_R = ROWS * 2 - 1;
@@ -20,6 +20,7 @@ const THICKNESS = 0.007;
 const MAX_STEP = 1 / 90;
 const ITERATIONS = 3;
 const GRAVITY = 9.8;
+const WIDE = 1.84, DOWN = 0.055; // the cloth laid flat: width, and distance between rows
 
 /** Body shapes the cloth rests on: [bone, bone, radius]. Radii measured from the coat mesh. */
 const CAPSULES = [
@@ -33,7 +34,7 @@ const CAPSULES = [
 
 /** The particle solver: plain arrays, no scene graph. Exported for tests. */
 export class ClothSolver {
-  constructor(rest, freedom, cols = COLS, rows = ROWS) {
+  constructor(rest, freedom, cols = COLS, rows = ROWS, wide = WIDE) {
     const n = (this.n = cols * rows);
     this.cols = cols; this.rows = rows;
     this.x = Float64Array.from(rest);
@@ -45,6 +46,7 @@ export class ClothSolver {
     this.normal = new Float64Array(n * 3);
     this.freedom = freedom; // 0 = sewn to the body .. 1 = hem
     this.invMass = Float64Array.from(freedom, (f) => (f < 0.02 ? 0 : 1));
+    this.away = new Uint8Array(n); // too far off: ignores the body on its way back
     this.pull = new Float64Array(n); // goal spring frequency (rad/s) per particle
     const c = [];
     const link = (a, b, k) => {
@@ -60,6 +62,13 @@ export class ClothSolver {
       if (r + 2 < rows) link(a, a + 2 * cols, -0.12);
     }
     this.links = { a: Uint16Array.from(c, (q) => q[0]), b: Uint16Array.from(c, (q) => q[1]), d: Float64Array.from(c, (q) => q[2]), k: Float64Array.from(c, (q) => q[3]) };
+    // The resting cloth hangs gathered (1 m across); held open it is `wide` metres. `spread` goes between the two.
+    this.rest = this.links.d.slice();
+    this.open = Float64Array.from(c, ([a, b], i) => {
+      const across = (Math.abs((a % cols) - (b % cols)) * wide) / (cols - 1), down = Math.floor(b / cols) - Math.floor(a / cols);
+      return down === 0 ? Math.max(this.rest[i], across) : across === 0 ? this.rest[i] : Math.max(this.rest[i], Math.hypot(across, down * DOWN));
+    });
+    this.spread = 0;
     this.shapes = []; // { ax, ay, az, bx, by, bz, r } now; `from` = the frame before
     this.wind = { x: 0, y: 0, z: 0 };
     this.push = { x: 0, y: 0, z: 0 }; // inertia from the character's own acceleration
@@ -81,6 +90,14 @@ export class ClothSolver {
     let bad = false;
     for (let i = 0; i < this.x.length; i++) if (!(Math.abs(this.x[i] - this.goal[i]) < 3)) { bad = true; break; }
     if (bad) this.reset();
+  }
+
+  /** 0 = gathered folds, 1 = held open. */
+  setSpread(k) {
+    if (k === this.spread) return;
+    this.spread = k;
+    const { d } = this.links;
+    for (let i = 0; i < d.length; i++) d[i] = lerp(this.rest[i], this.open[i], k);
   }
 
   normals(x = this.x, cols = this.cols, rows = this.rows, out = this.normal) {
@@ -112,10 +129,14 @@ export class ClothSolver {
       const gust = f * (Math.sin(along * 9 - this.time * (4 + ws * 1.3) + p * 0.05) + 0.6 * Math.sin(along * 17 - this.time * (7 + ws * 2.1) + (p % this.cols) * 0.7));
       const rx = wind.x - v[o], ry = wind.y - v[o + 1], rz = wind.z - v[o + 2];
       const face = (nx * rx + ny * ry + nz * rz) * 2.1 + gust;
-      const w = Math.min(pull[p], 0.7 / h), w2 = w * w, c = 0.9 * w;
-      const ax = nx * face + rx * 0.35 + push.x + (goalNow[o] - x[o]) * w2 - v[o] * c;
-      const ay = ny * face + ry * 0.35 + push.y - GRAVITY + (goalNow[o + 1] - x[o + 1]) * w2 - v[o + 1] * c;
-      const az = nz * face + rz * 0.35 + push.z + (goalNow[o + 2] - x[o + 2]) * w2 - v[o + 2] * c;
+      // The farther from its place, the harder it is drawn back: a flipped cloth always returns.
+      const gx = goalNow[o] - x[o], gy = goalNow[o + 1] - x[o + 1], gz = goalNow[o + 2] - x[o + 2];
+      const far = Math.sqrt(gx * gx + gy * gy + gz * gz);
+      this.away[p] = far > 0.5 ? 1 : 0;
+      const w = Math.min(pull[p] + Math.max(0, far - 0.28) * 26, 0.7 / h), w2 = w * w, c = 0.9 * w;
+      const ax = nx * face + rx * 0.35 + push.x + gx * w2 - v[o] * c;
+      const ay = ny * face + ry * 0.35 + push.y - GRAVITY + gy * w2 - v[o + 1] * c;
+      const az = nz * face + rz * 0.35 + push.z + gz * w2 - v[o + 2] * c;
       v[o] += ax * h; v[o + 1] += ay * h; v[o + 2] += az * h;
       x[o] += v[o] * h; x[o + 1] += v[o + 1] * h; x[o + 2] += v[o + 2] * h;
     }
@@ -138,15 +159,17 @@ export class ClothSolver {
   }
 
   _collide(t) {
-    const { x, invMass, n } = this;
+    const { x, invMass, away, n } = this;
     for (const s of this.shapes) {
       const f = s.from ?? s;
       const ax = lerp(f.ax, s.ax, t), ay = lerp(f.ay, s.ay, t), az = lerp(f.az, s.az, t);
       const ex = lerp(f.bx, s.bx, t) - ax, ey = lerp(f.by, s.by, t) - ay, ez = lerp(f.bz, s.bz, t) - az;
       const l2 = ex * ex + ey * ey + ez * ez || 1e-9, r = s.r, r2 = r * r;
+      const mx = ex / 2, my = ey / 2, mz = ez / 2, reach = (Math.sqrt(l2) / 2 + r) ** 2; // ball around the capsule: a quick no
       for (let p = 0; p < n; p++) {
-        if (!invMass[p]) continue;
+        if (!invMass[p] || away[p]) continue;
         const o = p * 3, px = x[o] - ax, py = x[o + 1] - ay, pz = x[o + 2] - az;
+        if ((px - mx) * (px - mx) + (py - my) * (py - my) + (pz - mz) * (pz - mz) > reach) continue;
         const u = clamp((px * ex + py * ey + pz * ez) / l2, 0, 1);
         const dx = px - ex * u, dy = py - ey * u, dz = pz - ez * u, d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= r2 || d2 < 1e-12) continue;
@@ -205,7 +228,10 @@ export class TallitCloth {
       freedom[p] = clamp(Math.max(f / total, (u - 0.55) * 1.1 + r * 0.3, r * 0.9 - 0.08), 0, 1);
     }
     this.skinnedNow = new Float64Array(n * 3);
+    this._scratch = new Float64Array(n * 3);
+    this.freedom = freedom;
     this._skin();
+    this._relax(this.skinnedNow, 3);
     this.solver = new ClothSolver(this.skinnedNow, freedom);
     this.shapes = CAPSULES.map(([a, b, r]) => ({ a: rig.bones[a], b: rig.bones[b], r }));
     this.solver.shapes = this.shapes.map((s) => ({ r: s.r, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, from: {} }));
@@ -236,6 +262,28 @@ export class TallitCloth {
       out[i * 3] = x; out[i * 3 + 1] = y; out[i * 3 + 2] = z;
     }
     return out;
+  }
+
+  /** Irons out the knots the skinning makes at the shoulders. */
+  _relax(x, times) {
+    const y = this._scratch, f = this.freedom;
+    for (let t = 0; t < times; t++) {
+      y.set(x);
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const p = r * COLS + c, k = 0.6 * Math.min(1, f[p] * 4), o = p * 3;
+        if (k < 0.02) continue;
+        // Borders only slide along themselves, so the cloth does not shrink.
+        const inC = c > 0 && c < COLS - 1, inR = r > 0 && r < ROWS - 1;
+        if (!inC && !inR) continue;
+        for (let i = 0; i < 3; i++) {
+          let sum = 0, n = 0;
+          if (inC) { sum += y[o - 3 + i] + y[o + 3 + i]; n += 2; }
+          if (inR && (inC || c === 0 || c === COLS - 1)) { sum += y[o - COLS * 3 + i] + y[o + COLS * 3 + i]; n += 2; }
+          x[o + i] += (sum / n - y[o + i]) * k;
+        }
+      }
+    }
+    return x;
   }
 
   _buildMesh(uv, index) {
@@ -297,26 +345,34 @@ export class TallitCloth {
    * @param {object} s  { velocity, yaw, glide 0..1, moving 0..1, air 0..1, handL, handR (model space), ground }
    */
   update(dt, toWorld, s) {
-    const S = this.solver, goal = S.goal, src = this._skin(), e = toWorld.elements, n = COLS * ROWS;
+    const S = this.solver, goal = S.goal, src = this._relax(this._skin(), 2), e = toWorld.elements, n = COLS * ROWS;
     const jump = !this.last || Math.hypot(s.position.x - this.last.x, s.position.y - this.last.y, s.position.z - this.last.z) > 3 + 60 * dt;
     for (let i = 0; i < n * 3; i += 3) {
-      const x = src[i], y = src[i + 1], z = src[i + 2];
+      let x = src[i], y = src[i + 1], z = src[i + 2];
+      if (s.glide > 0) { // the baked glide stands the cloth up like a tent; open it into wings over the back instead
+        const p = i / 3, row = Math.floor(p / COLS), u = ((p % COLS) / (COLS - 1)) * 2 - 1, a = Math.abs(u);
+        const w = Math.max(smoothstep(0, 5, row), smoothstep(0.35, 0.7, a)), k = w * s.glide;
+        x = lerp(x, u * lerp(0.4, WIDE / 2, w), k);
+        y = lerp(y, 1.17 - 0.2 * a ** 1.5, k);
+        z = lerp(z, 0.36 - 0.95 * (row / (ROWS - 1)) * (1 - 0.25 * a) - 0.14 * a * a, k);
+      }
       goal[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
       goal[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
       goal[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
     }
-    // In a glide the hands hold the side edges out: those points follow the hands.
+    // In a glide the hands hold the cloth open a little inside its side edges; the rest flies past them as wing tips.
+    S.setSpread(s.glide);
     const pull = S.pull, f = S.freedom;
-    const loose = lerp(lerp(5.5, 1.6, s.moving), lerp(2.2, 3.2, s.glide), s.air);
+    const loose = lerp(lerp(5.5, 1.8, s.moving), lerp(4, 11, s.glide), s.air);
     for (let p = 0; p < n; p++) pull[p] = 34 * (1 - f[p]) ** 3 + loose * (1 - 0.35 * f[p]);
     if (s.glide > 0.01) for (const [col, hand] of [[COLS - 1, s.handL], [0, s.handR]]) {
       _v.copy(hand).applyMatrix4(toWorld);
-      const row = 10, k0 = (row * COLS + col) * 3;
+      const row = 3, grip = 4, k0 = (row * COLS + (col ? col - grip : grip)) * 3;
       const dx = _v.x - goal[k0], dy = _v.y - goal[k0 + 1], dz = _v.z - goal[k0 + 2];
       for (let r = 0; r < ROWS; r++) for (let c = 0; c < 12; c++) {
-        const p = r * COLS + (col ? col - c : c), w = Math.exp(-((r - row) ** 2) / 30 - (c * c) / 22) * s.glide;
+        const p = r * COLS + (col ? col - c : c), in2 = Math.max(0, c - grip) ** 2, w = Math.exp(-((r - row) ** 2) / 40 - in2 / 22) * s.glide;
         goal[p * 3] += dx * w; goal[p * 3 + 1] += dy * w; goal[p * 3 + 2] += dz * w;
-        pull[p] = Math.max(pull[p], 30 * Math.exp(-((r - row) ** 2) / 2 - (c * c) / 1.5) * s.glide);
+        pull[p] = Math.max(pull[p], 30 * Math.exp(-((r - row) ** 2) / 2 - ((c - grip) ** 2) / 1.5) * s.glide);
       }
     }
     this.shapes.forEach((c, i) => {
@@ -326,9 +382,10 @@ export class TallitCloth {
       _v.copy(c.b.p).applyMatrix4(toWorld); q.bx = _v.x; q.by = _v.y; q.bz = _v.z;
     });
     // Air: the character's own speed (compressed, a 38 m/s dive must not tear the cloth) plus a breeze.
-    const V = s.velocity, sp = Math.hypot(V.x, V.y, V.z), k = sp > 0.01 ? (13 * Math.tanh(sp / 13)) / sp : 0;
+    const V = s.velocity, sp = Math.hypot(V.x, V.y, V.z), k = sp > 0.01 ? (11 * Math.tanh(sp / 11)) / sp : 0;
+    const vy = 5.5 * Math.tanh((V.y * k) / 5.5); // straight up or down it would turn inside out over his head
     const t = S.time, breeze = 0.5 + 0.35 * Math.sin(t * 0.7) + 0.25 * Math.sin(t * 1.9 + 1);
-    S.wind.x = -V.x * k + breeze * 0.9; S.wind.y = -V.y * k; S.wind.z = -V.z * k - breeze * 0.45;
+    S.wind.x = -V.x * k + breeze * 0.9; S.wind.y = -vy; S.wind.z = -V.z * k - breeze * 0.45;
     S.flutter = 0.6 + 0.85 * Math.min(13, sp);
     const lv = this.lastV ?? V, kk = dt > 0 ? -0.45 / dt : 0;
     S.push.x = clamp((V.x - lv.x) * kk, -14, 14); S.push.y = clamp((V.y - lv.y) * kk, -14, 14); S.push.z = clamp((V.z - lv.z) * kk, -14, 14);
@@ -375,7 +432,7 @@ export class TallitCloth {
       for (let i = 1; i <= steps && dt > 0; i++) {
         const w = S.wind, px = lerp(from.x, t.pin.x, i / steps), py = lerp(from.y, t.pin.y, i / steps), pz = lerp(from.z, t.pin.z, i / steps);
         const ox = t.tip.x, oy = t.tip.y, oz = t.tip.z, drag = 0.32;
-        t.v.x += ((w.x - t.v.x) * drag + S.push.x * 0.6 - t.v.x * 4) * h; t.v.y += ((w.y - t.v.y) * drag - GRAVITY * 1.6 - t.v.y * 4) * h; t.v.z += ((w.z - t.v.z) * drag + S.push.z * 0.6 - t.v.z * 4) * h;
+        t.v.x += ((w.x - t.v.x) * drag + S.push.x * 0.6 - t.v.x * 6) * h; t.v.y += ((w.y - t.v.y) * drag - GRAVITY * 3 - t.v.y * 6) * h; t.v.z += ((w.z - t.v.z) * drag + S.push.z * 0.6 - t.v.z * 6) * h;
         t.tip.addScaledVector(t.v, h);
         const dx = t.tip.x - px, dy = t.tip.y - py, dz = t.tip.z - pz, k = t.length / (Math.hypot(dx, dy, dz) || 1);
         t.tip.set(px + dx * k, py + dy * k, pz + dz * k);

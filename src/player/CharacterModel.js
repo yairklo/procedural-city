@@ -323,6 +323,7 @@ export class CharacterModel {
     pose('stand', STAND_TIME);
     for (const f of this._feet) {
       f.stand = { p: f.toe.p.clone(), q: f.foot.q.clone() };
+      f.stand.p.x *= 0.62; f.stand.p.z *= 0.6; // the clip stands astride: on a slope that bends a knee deep into the coat
       f.legLength = f.thigh.p.distanceTo(f.shin.p) + f.shin.p.distanceTo(f.foot.p);
       // Walking feet point almost straight ahead.
       const d = _v.subVectors(f.toe.p, f.foot.p), yaw = Math.atan2(d.x, d.z);
@@ -398,7 +399,7 @@ export class CharacterModel {
       if (on < 0.999) { f.ankle.lerp(f.foot.p, 1 - on); f.q.slerp(f.foot.q, 1 - on); }
       // Knees bend the way the pose bends them, never backward.
       const pole = _w.copy(f.shin.p).sub(_v.addVectors(f.thigh.p, f.foot.p).multiplyScalar(0.5));
-      pole.z = Math.max(pole.z, 0) + 0.12; pole.x = pole.x * 0.6 + f.k * 0.02;
+      pole.z = Math.max(pole.z, 0) + 0.12; pole.x = pole.x * 0.6 + f.k * (0.02 + 0.05 * (1 - g.move));
       const toe = _p.copy(f.toe.o.quaternion);
       r.reach(f.thigh, f.shin, f.foot, f.ankle, pole);
       r.setModelQuat(f.foot, f.q);
@@ -429,7 +430,7 @@ export class CharacterModel {
         r.turnAxis(b[`${side}Leg`], X, kick * -0.8 * w);
         const shoulder = b[`${side}Arm`], hand = b[`${side}Hand`];
         const inner = clamp(turn * -k, 0, 1); // the arm inside the turn folds a little
-        _v.set(shoulder.p.x + k * (0.43 - 0.1 * dive - 0.07 * inner), shoulder.p.y - 0.05 + 0.05 * inner + 0.012 * shake * Math.sin(t * 21 + k * 2), shoulder.p.z + 0.02 - 0.24 * dive - 0.1 * inner);
+        _v.set(shoulder.p.x + k * (0.43 - 0.1 * dive - 0.07 * inner), shoulder.p.y - 0.05 + 0.05 * inner + 0.012 * shake * Math.sin(t * 21 + k * 2), shoulder.p.z - 0.1 - 0.2 * dive - 0.1 * inner);
         _v.lerp(hand.p, 1 - w);
         r.reach(shoulder, b[`${side}ForeArm`], hand, _v, _w.set(0, 0.25, -1));
       }

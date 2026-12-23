@@ -2,10 +2,11 @@
 // real game (real lighting, real controller) with the game loop stopped and stepped by hand, so
 // every run gives the same frames whatever the GPU speed is.
 //
-//   npx vite build --outDir <dir> && npx vite preview --outDir <dir> --port 5212 --strictPort --host 127.0.0.1
-//   node tools/character/capture.mjs --out <folder> [--only closeups,walk,run] [--url http://127.0.0.1:5212] [--night 1]
+//   npx vite build --outDir <dir> && npx vite preview --outDir <dir> --port 5217 --strictPort --host 127.0.0.1
+//   node tools/character/capture.mjs --out <folder> [--only closeups,walk,run] [--url http://127.0.0.1:5217] [--night 1]
 //
-// Scenes: closeups, follow, idle, walk, run, sprint, start, turn, jump, glide, bank, fall, slope, slide (numbers only)
+// Scenes: closeups, idle, walk, walkback, run, runback, sprint, start, turn, jump, hardland, glide, glideback, bank,
+// dive, slide (numbers only). --view "face,hat back": one large picture each. --legs 1: standing leg numbers.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -61,7 +62,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true, args:
 const page = await browser.newPage({ viewport: { width: +(args.w ?? 960), height: +(args.h ?? 960) }, deviceScaleFactor: 1 });
 page.on('console', (m) => { if (m.type() === 'error' || /shader|GL_|WebGL/i.test(m.text())) console.log(`[${m.type()}]`, m.text().slice(0, 1500)); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
-await page.goto(`${args.url ?? 'http://127.0.0.1:5212'}/?capture&${args.query ?? ''}`);
+await page.goto(`${args.url ?? 'http://127.0.0.1:5217'}/?capture&${args.query ?? ''}`);
 await page.waitForFunction(() => window.debug?.player && window.debug?.world && window.debug.character.loaded, null, { timeout: 90000 });
 await page.evaluate(({ PLACE, night }) => {
   const d = window.debug, p = d.world.projection.project(PLACE.lat, PLACE.lon);
@@ -143,6 +144,11 @@ if (want('closeups')) {
     return sheet.data();
   }, { CLOSEUPS, DT }));
 }
+if (args.legs) console.log(JSON.stringify(await page.evaluate((DT) => {
+  const c = window.__cap, ch = window.debug.character; c.yaw = null; c.reset();
+  for (let i = 0; i < 120; i++) c.step(DT);
+  return { slope: c.snap.slopeDeg, drop: ch._drop, terrain: ch._terrain, legs: ch._feet.map((f) => ({ h: f.h, tilt: f.tilt, reach: f.thigh.p.distanceTo(f.foot.p) / f.legLength, err: f.err.length() })) };
+}, DT)));
 if (args.view) { // one large picture: --view "face side"
   for (const name of args.view.split(',')) save(`view-${name.replace(/ /g, '-')}`, await page.evaluate(async ({ v, DT }) => {
     const c = window.__cap; c.yaw = null; c.reset();

@@ -56,6 +56,9 @@ function bodyMaterial(old, bind) {
           bool hat = p.y > ${HAT.y} + ${HAT.slope} * p.z || (p.y > 1.478 && (abs(p.x) > 0.122 || p.z < -0.095));
           cHat = hat ? 1.0 : 0.0;
           float head = (1.0 - cHat) * smoothstep(1.31, 1.34, p.y);
+          // White scraps painted on the upper sleeves (the old tallit's edge): back to coat black.
+          float sleeve = smoothstep(0.17, 0.2, abs(p.x)) * (1.0 - smoothstep(0.35, 0.38, abs(p.x))) * smoothstep(0.98, 1.02, p.y) * (1.0 - head);
+          c *= mix(1.0, min(1.0, 0.02 / max(lum, 1e-3)), sleeve); lum = min(lum, mix(1.0, 0.02, sleeve));
           float hands = smoothstep(0.40, 0.43, abs(p.x)) * smoothstep(0.68, 0.7, p.y);
           float face = head * smoothstep(0.1, 0.115, p.z) * (1.0 - smoothstep(0.075, 0.095, abs(p.x))) * smoothstep(1.45, 1.475, p.y);
           cSkin = clamp(face * smoothstep(1.5, 2.1, warm) + hands * smoothstep(0.12, 0.25, lum), 0.0, 1.0);
@@ -137,7 +140,7 @@ function woolMaterial(old, { depthBias = 0, side = THREE.FrontSide } = {}) {
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         {
           float h = 0.0003 * (sin(cM.x * 2600.0) * sin(cM.y * 2600.0)) * cKeep(0.0024, cPix); // weave
-          h += 0.0003 * sin(cM.x * 700.0) * cKeep(0.009, cPix); // rib
+          h += 0.0002 * sin(cM.x * 700.0) * cKeep(0.009, cPix); // rib
           h += 0.006 * cNoise(vec3(cM * vec2(16.0, 5.0), 3.0)) + 0.0028 * cNoise(vec3(cM * vec2(34.0, 24.0), 9.0)); // soft creases
           vec2 f = abs(fract(cM / vec2(0.38, 0.32) + 0.5) - 0.5) * vec2(0.38, 0.32); // folds pressed in from being folded away
           h -= 0.0016 * (exp(-f.x * f.x * 9000.0) + exp(-f.y * f.y * 9000.0));
@@ -148,7 +151,7 @@ function woolMaterial(old, { depthBias = 0, side = THREE.FrontSide } = {}) {
   return m;
 }
 
-const SHELLS = 20, FUR = 0.026; // layers, hair length (m)
+const SHELLS = 20, FUR = 0.02; // layers, hair length (m)
 
 /** The shtreimel's fur: copies of the hat's surface pushed outward, each keeping only its hairs. */
 function furHat(body, head, bind) {
@@ -179,7 +182,7 @@ function furHat(body, head, bind) {
 
   const m = new THREE.MeshPhysicalMaterial({
     name: 'Fur_mat', map: body.material.map, roughness: 0.62, specularIntensity: 0.4, alphaTest: 0.02, alphaToCoverage: true,
-    sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color(0.2, 0.14, 0.1),
+    sheen: 1, sheenRoughness: 0.35, sheenColor: new THREE.Color(0.13, 0.095, 0.07),
   });
   m.userData.sway = { value: new THREE.Vector3() };
   m.onBeforeCompile = (shader) => {
@@ -203,8 +206,8 @@ function furHat(body, head, bind) {
           float w = fwidth(field) * 0.7 + 0.035;
           diffuseColor.a = smoothstep(cut - w, cut + w, field);
           // Sable: near-black brown at the root, chestnut toward the tips, a few pale guard hairs.
-          vec3 brown = mix(vec3(0.012, 0.007, 0.004), vec3(0.105, 0.060, 0.034), pow(vShell, 1.3));
-          brown = mix(brown, vec3(0.24, 0.16, 0.10), smoothstep(0.62, 0.86, hair) * vShell * 0.7);
+          vec3 brown = mix(vec3(0.012, 0.007, 0.004), vec3(0.070, 0.040, 0.023), pow(vShell, 1.3));
+          brown = mix(brown, vec3(0.17, 0.11, 0.068), smoothstep(0.62, 0.86, hair) * vShell * 0.7);
           brown *= 0.7 + 0.6 * cNoise(vRoot * 14.0);
           diffuseColor.rgb = mix(brown, diffuseColor.rgb * (0.4 + vShell), 0.22);
         }`)
