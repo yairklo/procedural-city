@@ -1,9 +1,8 @@
 import { isJaffa, isMarketLane } from './Boulevard.js';
 // Pedestrians on Jerusalem's sidewalks.
 //
-// - One InstancedMesh for everyone (one draw call): per-instance scale (±12%) and clothing
-//   colour (instance colour); legs and arms swing in the vertex shader with a per-instance
-//   phase and stride rate, so nobody walks in lockstep.
+// - People near the camera are drawn by ResidentCrowd (modelled, dressed and animated in full);
+//   beyond that one InstancedMesh of small mannequins in the same clothes (one draw call).
 // - Agents live only within `radius` (80 m) of the camera: groups spawn on sidewalk
 //   waypoints of the loaded road network and are recycled when left behind.
 // - About 60% walk in groups:
@@ -19,6 +18,8 @@ import { isJaffa, isMarketLane } from './Boulevard.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng } from './random.js';
+import { dress, pickCommunity } from './Wardrobe.js';
+import { strideLength } from './Gait.js';
 
 export const DEFAULT_PEDESTRIAN_OPTIONS = Object.freeze({
   maxAgents: 220,
@@ -35,6 +36,10 @@ export const DEFAULT_PEDESTRIAN_OPTIONS = Object.freeze({
   fleeTime: 3,
   fleeSpeedFactor: 2,
   busyCap: 340, // most agents in a busy zone (a market) instead of maxAgents
+  cameraSpace: 2.4, // m kept clear in front of the lens
+  personalSpace: 1.4, // m kept from the player (as far as walls allow)
+  elbowRoom: 0.62, // m between strangers passing each other near the camera
+  chatShare: 0.3, // share of the groups in malls and markets that start out standing in conversation
   seed: 'pedestrians',
 });
 
@@ -43,11 +48,6 @@ const NO_WALK = new Set(['motorway', 'trunk', 'motorway_link', 'trunk_link']);
 const PAVED = new Set(['pedestrian', 'footway', 'path', 'steps', 'living_street', 'corridor', 'sidewalk', 'cycleway']);
 export const isWalkable = (edge) => !NO_WALK.has(edge.road.highway);
 
-// Jerusalem street clothing (sRGB): tops and bottoms are picked separately. Blues, beiges,
-// whites and dark tones, with a few accents; soldiers' olive; Haredi black coats over black.
-const TOPS = [0x16161a, 0x1f2a44, 0x2f4a6e, 0x5b7fa6, 0xe9e6de, 0xf2efe8, 0xd8cfbf, 0xb8a27a, 0x8a7a5a, 0x5a6135, 0x6b6b70, 0x3c5a48, 0x7a2e2e];
-const BOTTOMS = [0x141417, 0x1f2638, 0x2c3b58, 0x4a5a78, 0x3a3a3e, 0x5b5750, 0xb9ad94, 0x8c8068, 0x5a6135];
-const HAREDI = { top: 0x141414, bottom: 0x141414 };
 // Street surfaces sit this far above the terrain (see _groundY).
 const SURFACE_LIFT = 0.05;
 
@@ -132,6 +132,7 @@ export class PedestrianSystem {
       }
     }
     for (const g of this.groups) this._updateGroup(g, dt, threat);
+    this._makeRoom(dt, center);
   }
 
   /**
@@ -188,13 +189,12 @@ export class PedestrianSystem {
     const s = rng.range(0, edge.len);
     const theme = rng.next();
     const group = { kind, members: [], history: [], compress: 0, lastYaw: null, turnRate: 0 };
+    // People who walk together belong together: a family, two friends, a couple.
+    const community = pickCommunity(this.lookRng.next());
+    const same = kind === 'pair' && theme < 0.6 ? (theme < 0.33 ? 'men' : 'women') : null;
     const make = (role, index) => {
-      // Groups often dress alike (a Haredi pair in black, a family in similar tones).
-      const dressAlike = theme < 0.3 && kind !== 'solo';
       const look = this.lookRng;
-      const clothing = rng.next(); // one draw on the behaviour stream, as before
-      // Haredi men: groups dressed alike, and some people walking alone.
-      const haredi = dressAlike || (kind === 'solo' && look.chance(0.12));
+      rng.next(); // keeps the behaviour stream as it was
       const a = {
         role, index, group,
         edge, forward, s, offset, offsetScale: 1,
@@ -202,15 +202,15 @@ export class PedestrianSystem {
         state: 'walk', fleeT: 0, fleeX: 0, fleeZ: 0,
         phase: rng.range(0, Math.PI * 2),
         stride: rng.range(0.9, 1.1),
-        scale: (role === 'trail' && kind === 'cluster' && index === 1 ? 0.7 : 1) * rng.range(0.88, 1.12),
+        scale: (role === 'trail' && kind === 'cluster' && index === 1 ? 0.7 : 1) * (1 + (rng.range(0.88, 1.12) - 1) * 0.55),
         girth: rng.range(0.9, 1.12),
-        color: haredi ? HAREDI.top : TOPS[Math.floor(clothing * TOPS.length)],
-        lower: haredi ? HAREDI.bottom : look.pick(BOTTOMS),
-        rigged: haredi, // may be drawn as the rigged Haredi model up close
-        skin: look.next(), // 0 = light .. 1 = dark
+        skin: Math.min(0.99, look.next() ** 1.5), // 0 = light .. 1 = dark
         hair: look.next(),
         moving: speed,
+        ox: 0, oz: 0, // drawn this far from the simulated spot (see _makeRoom)
       };
+      Object.assign(a, dress(a, { community, same, role: index }));
+      a.rigged = a.cast === 'haredi'; // could be drawn by RiggedPedestrians, if one is attached
       this.agents.push(a);
       group.members.push(a);
       return a;
@@ -222,7 +222,65 @@ export class PedestrianSystem {
       if (m === group.leader) continue;
       m.x = group.leader.x; m.y = group.leader.y; m.z = group.leader.z; m.yaw = group.leader.yaw;
     }
+    if (kind !== 'solo' && (isJaffa(edge.road) || isMarketLane(edge.road)) && this.lookRng.chance(o.chatShare)) {
+      group.chat = this.lookRng.range(20, 90);
+      group.facing = this.lookRng.range(0, Math.PI * 2);
+    }
     this.groups.push(group);
+  }
+
+  /** A group standing in conversation: the leader stays put, everybody faces the middle of a small circle. */
+  _chat(g, dt) {
+    g.chat -= dt;
+    const n = g.members.length, r = n > 2 ? 0.62 : 0.5;
+    g.members.forEach((a, i) => {
+      const on = g.chat > 0, t = g.facing + (i / n) * Math.PI * 2;
+      a.mode = on ? 'chat' : undefined;
+      a.turn = (i / n) * Math.PI * 2;
+      a.moving = on ? 0 : a.speed;
+      if (!on) { a.drawYaw = undefined; a.roomX = a.roomZ = 0; return; }
+      a.roomX = g.leader.x + Math.sin(t) * r - a.x;
+      a.roomZ = g.leader.z + Math.cos(t) * r - a.z;
+      a.drawYaw = t; // yaw looks along -Z, so this faces the middle
+    });
+  }
+
+  /**
+   * Personal space, near the camera only: people lean their path around the camera, the player
+   * and each other. This shifts where they are drawn (ox, oz), never the simulated path, so
+   * groups, breadcrumbs and road progress are untouched and everyone eases back afterwards.
+   */
+  _makeRoom(dt, camera) {
+    const o = this.o, near = [];
+    for (const a of this.agents) {
+      if ((a.x - camera.x) ** 2 + (a.z - camera.z) ** 2 < 30 * 30) near.push(a);
+      else { a.ox = a.roomX ?? 0; a.oz = a.roomZ ?? 0; }
+    }
+    const spots = [[camera, 2.4, o.cameraSpace]];
+    if (this.avoid) spots.push([this.avoid, 1.6, o.personalSpace]);
+    for (const a of near) {
+      let tx = a.roomX ?? 0, tz = a.roomZ ?? 0;
+      const push = (px, pz, reach, w) => {
+        const dx = a.x + tx - px, dz = a.z + tz - pz, d = Math.hypot(dx, dz);
+        if (d >= reach) return;
+        // Step aside rather than back: prefer the direction across the walk.
+        const rx = Math.cos(a.yaw), rz = -Math.sin(a.yaw), side = dx * rx + dz * rz >= 0 ? 1 : -1;
+        const k = (reach - d) * w, ux = d > 0.01 ? dx / d : rx, uz = d > 0.01 ? dz / d : rz;
+        const across = a.mode === 'chat' ? 0 : 0.7;
+        tx += (rx * side * across + ux * (1 - across)) * k;
+        tz += (rz * side * across + uz * (1 - across)) * k;
+      };
+      for (const [p, height, space] of spots) if (Math.abs(p.y - 1 - a.y) < height) push(p.x, p.z, space, 1.25);
+      for (const b of near) {
+        if (b === a || b.group === a.group) continue;
+        push(b.x + b.ox, b.z + b.oz, o.elbowRoom, 0.6);
+      }
+      const l = Math.hypot(tx, tz), max = 2.2;
+      if (l > max) { tx *= max / l; tz *= max / l; }
+      if (l > 0.05 && this._blocked(a.x + tx, a.z + tz, 0.22)) { tx = 0; tz = 0; }
+      a.ox = damp(a.ox, tx, 3.5, dt);
+      a.oz = damp(a.oz, tz, 3.5, dt);
+    }
   }
 
   _removeGroup(g) {
@@ -278,6 +336,7 @@ export class PedestrianSystem {
     // Flee check for everyone in the group.
     for (const a of g.members) {
       if (threat?.active && a.state !== 'flee' && Math.hypot(a.x - threat.x, a.z - threat.z) < o.fleeRadius) {
+        g.chat = Math.min(g.chat ?? 0, 0);
         const away = Math.atan2(a.x - threat.x, a.z - threat.z) + this.rng.range(-0.45, 0.45);
         a.state = 'flee';
         a.fleeT = o.fleeTime;
@@ -287,9 +346,10 @@ export class PedestrianSystem {
     }
 
     // Leader: walk the network, or flee / return.
+    const talking = g.chat > 0;
     if (L.state === 'flee') this._flee(L, dt);
     else {
-      if (L.state !== 'return') L.s += L.speed * dt; // path progress pauses while walking back
+      if (L.state !== 'return' && !talking) L.s += L.speed * dt; // path progress pauses while walking back
       while (L.s > L.edge.len) {
         L.s -= L.edge.len;
         const n = this.network.next(L.edge, L.forward, this.rng, isWalkable);
@@ -335,6 +395,7 @@ export class PedestrianSystem {
       a.yaw = a.yaw + wrap(tyaw - a.yaw) * Math.min(1, dt * 8);
       a.moving = L.moving;
     }
+    if (talking || g.members[0].mode) this._chat(g, dt);
   }
 
   /** Walks straight toward (tx, tz) a bit faster than normal; returns the remaining distance. */
@@ -392,6 +453,8 @@ export class PedestrianSystem {
 
   /** Writes the instances within `radius` of the camera. Call once per frame. */
   render(camera, time) {
+    const dt = this._drawn === undefined ? 0 : Math.min(0.1, Math.max(0, time - this._drawn));
+    this._drawn = time;
     const mesh = this.mesh, walk = mesh.geometry.getAttribute('aWalk'), look = mesh.geometry.getAttribute('aLook');
     const r2 = this.o.radius * this.o.radius;
     const p = camera.position;
@@ -406,15 +469,17 @@ export class PedestrianSystem {
       if(this.residents?.add(a)){close++; continue;}
       // Agent yaw points the model's -Z along the walk (see _placeLeader); the mannequin and the
       // rigged model face +Z, so turn them half a circle.
-      this._q.setFromAxisAngle(this._up, a.yaw + Math.PI);
+      this._q.setFromAxisAngle(this._up, (a.drawYaw ?? a.yaw) + Math.PI);
       this._s.set(a.scale * a.girth, a.scale, a.scale * a.girth);
-      this._m.compose(this._v.set(a.x, a.y, a.z), this._q, this._s);
+      this._m.compose(this._v.set(a.x + a.ox, a.y, a.z + a.oz), this._q, this._s);
       mesh.setMatrixAt(n, this._m);
       mesh.setColorAt(n, this._c.setHex(a.color)); // top (instance colour)
       this._c.setHex(a.lower); // bottoms, linear like the instance colour
       look.setXYZW(n, this._c.r, this._c.g, this._c.b, a.skin + Math.floor(a.hair * 4) * 2); // skin 0..1 + hair shade 0/2/4/6
-      // Stride: phase, cadence (rad/s) and swing amplitude from the current speed.
-      walk.setXYZ(n, a.phase, 5.2 * a.stride * (0.55 + 0.45 * a.moving / 1.3), Math.min(0.75, 0.32 * a.moving));
+      // Same stride as the close-up models, so nobody breaks step when they change over.
+      const v = a.moving / a.scale;
+      a.cycle = ((a.cycle ?? a.phase / (Math.PI * 2)) + (dt * v) / strideLength(v, a.scale < 0.8 ? 0.52 : 0.815, a.step ?? a.stride)) % 1;
+      walk.setXYZ(n, a.cycle * Math.PI * 2, FIGURE[a.cast] ?? 0, Math.min(0.62, 0.36 * a.moving));
       n++;
     }
     mesh.count = n;
@@ -425,7 +490,6 @@ export class PedestrianSystem {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     walk.needsUpdate = true;
     look.needsUpdate = true;
-    mesh.material.userData.uniforms.uTime.value = time;
   }
 
   /** Hands the nearest eligible agents to rigged, animated models (see RiggedPedestrians). */
@@ -443,6 +507,10 @@ export class PedestrianSystem {
   }
 }
 
+// Outline of the far mannequin: 1 bag, 2 long skirt, 4 brimmed hat, 8 long hair or headscarf,
+// 16 long coat; 32 the headscarf is cloth, not hair.
+const FIGURE = { haredi: 4 + 16, modest: 2 + 8, hijabi: 2 + 8 + 32, girl: 2 + 8, woman: 8, dati: 1, tourist: 1, elder: 1, soldier: 1 };
+
 /**
  * Faceted low-poly mannequin (1.75 m), flat-shaded: head with hair, neck, torso widening to
  * the shoulders, pelvis, two-part legs with shoes, two-part arms with hands.
@@ -450,6 +518,8 @@ export class PedestrianSystem {
  * aPart tags the limbs for the vertex-shader swing (1/2 legs pivot at the hips, 3/4 arms at
  * the shoulders). aZone picks the colour: 0 top (instance colour), 1 bottoms, 2 skin,
  * 3 shoes, 4 hair. Per instance, aLook = (bottoms rgb, skin tone 0..1 + 2 * hair shade 0..3).
+ * aBag marks the pieces only some people wear (see FIGURE); on everyone else they collapse.
+ * aWalk = (phase of the stride, figure bits, swing).
  * A matching depth material applies the same swing, so shadows move with the limbs.
  */
 const ZONE = { top: 0, bottom: 1, skin: 2, shoe: 3, hair: 4 };
@@ -488,8 +558,16 @@ export function createPedestrianMesh(max) {
     part(new THREE.BoxGeometry(.018,.15,.019).translate(.26,.77,.067),4,ZONE.top),
     part(new THREE.BoxGeometry(.019,.019,.16).translate(.26,.84,0),4,ZONE.top),
   ];
+  const extras = [
+    [2, part(prism(0.205, 0.15, 0.17, 1.02, 0, 0.82, 6), 0, ZONE.bottom)],
+    [3, part(prism(0.152, 0.15, 1.725, 1.737, 0, 1.12, 6), 0, ZONE.shoe)],
+    [3, part(prism(0.103, 0.094, 1.73, 1.84, 0, 1.15, 5), 0, ZONE.shoe)],
+    [4, part(prism(0.13, 0.105, 1.42, 1.72, 0, 0.8, 4).translate(0, 0, -0.045), 0, ZONE.hair)],
+    [5, part(prism(0.2, 0.172, 0.52, 1.02, 0, 0.72, 5), 0, ZONE.top)],
+  ];
   const geo = mergeGeometries([
     ...bags,
+    ...extras.map((e) => e[1]),
     part(prism(0.15, 0.165, 0.84, 1.0, 0, 0.62), 0, ZONE.bottom), // pelvis
     part(prism(0.155, 0.2, 0.98, 1.4, 0, 0.58), 0, ZONE.top), // torso, widening to the chest
     part(prism(0.2, 0.12, 1.4, 1.5, 0, 0.58), 0, ZONE.top), // shoulders
@@ -500,17 +578,17 @@ export function createPedestrianMesh(max) {
   ], false);
   const bag=new Float32Array(geo.attributes.position.count);
   bag.fill(1,0,bags.reduce((n,g) => n + g.attributes.position.count, 0));
+  let from = bags.reduce((n, g) => n + g.attributes.position.count, 0);
+  for (const [kind, g] of extras) { const n = g.attributes.position.count; bag.fill(kind, from, from + n); from += n; }
   geo.setAttribute('aBag',new THREE.BufferAttribute(bag,1));
   geo.setAttribute('aWalk', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage));
 
-  const uniforms = { uTime: { value: 0 } };
   // Shared by the colour and the shadow-depth shaders.
   const SWING_DECL = /* glsl */ `
 attribute float aPart;
 attribute float aBag;
 attribute vec3 aWalk;
-uniform float uTime;
 vec3 pedSwing(vec3 p, float pivotY, float angle) {
   float c = cos(angle), s = sin(angle);
   p.y -= pivotY;
@@ -520,23 +598,24 @@ vec3 pedSwing(vec3 p, float pivotY, float angle) {
 }`;
   const SWING = /* glsl */ `
   {
-    float swing = sin(uTime * aWalk.y + aWalk.x) * aWalk.z;
+    float swing = -cos(aWalk.x) * aWalk.z;
     if(aBag>.5){
-      if(fract(aWalk.x*7.1)>.36) transformed=vec3(.24,.84,0.);
-      else {
+      if(mod(floor(aWalk.y / exp2(aBag - 1.)), 2.) < .5) transformed=vec3(0.,1.2,0.);
+      else if(aBag>1.5) {
+        // Cloth below the hips opens with the stride.
+        if(aBag<2.5 || aBag>4.5) transformed.z *= 1. + 1.1 * abs(swing) * smoothstep(.95,.3,transformed.y);
+      } else {
         vec3 hand=vec3(.24,.84,0.);
         transformed = pedSwing(transformed,.84,swing*.22) + pedSwing(hand,1.46,swing*.8)-hand;
       }
     } else if (aPart > 0.5 && aPart < 2.5) transformed = pedSwing(transformed, 0.86, aPart < 1.5 ? swing : -swing);
     else if (aPart > 2.5) transformed = pedSwing(transformed, 1.46, (aPart < 3.5 ? -swing : swing) * 0.8);
-    transformed.y += abs(sin(uTime * aWalk.y + aWalk.x)) * aWalk.z * 0.05;
+    transformed.y -= abs(cos(aWalk.x)) * aWalk.z * 0.08;
   }`;
 
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0, flatShading: true });
-  mat.userData.uniforms = uniforms;
-  mat.customProgramCacheKey = () => 'pedestrian-v2';
+  mat.customProgramCacheKey = () => 'pedestrian-v3';
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 ${SWING_DECL}
@@ -545,7 +624,7 @@ attribute vec4 aLook;
 varying float vZone;
 varying vec4 vLook;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vZone = aBag>.5 ? 5. : aZone;
+  vZone = aBag>.5 && aBag<1.5 ? 5. : aBag>3.5 && aBag<4.5 && aWalk.y>31.5 ? 6. : aZone;
   vLook = aLook;
 ${SWING}`);
     shader.fragmentShader = shader.fragmentShader
@@ -554,9 +633,10 @@ ${SWING}`);
   {
     float skinTone = mod(vLook.w, 2.0);
     float hairShade = floor(vLook.w * 0.5) / 3.0;
-    vec3 skin = mix(vec3(0.60, 0.38, 0.27), vec3(0.16, 0.09, 0.055), skinTone);
+    vec3 skin = mix(mix(vec3(0.68, 0.44, 0.33), vec3(0.50, 0.29, 0.185), smoothstep(0.0, 0.6, skinTone)), vec3(0.155, 0.076, 0.044), smoothstep(0.72, 1.0, skinTone));
     vec3 hair = mix(vec3(0.02, 0.017, 0.015), vec3(0.16, 0.09, 0.04), hairShade);
-    if (vZone > 4.5) diffuseColor.rgb = hairShade>.5 ? vec3(.55,.29,.095) : vec3(.02,.19,.14);
+    if (vZone > 5.5) diffuseColor.rgb = mix(vec3(.58,.50,.40), vec3(.20,.20,.24), hairShade);
+    else if (vZone > 4.5) diffuseColor.rgb = hairShade>.5 ? vec3(.25,.13,.065) : vec3(.05,.095,.12);
     else if (vZone > 3.5) diffuseColor.rgb = hair;
     else if (vZone > 2.5) diffuseColor.rgb = vec3(0.025, 0.022, 0.02); // shoes
     else if (vZone > 1.5) diffuseColor.rgb = skin;
@@ -565,9 +645,8 @@ ${SWING}`);
   };
 
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  depth.customProgramCacheKey = () => 'pedestrian-depth-v1';
+  depth.customProgramCacheKey = () => 'pedestrian-depth-v2';
   depth.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${SWING_DECL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWING}`);

@@ -877,6 +877,9 @@ function headlightMaterial(uniforms) {
  * Vehicle paint: vertex colour x instance colour on body panels only (aMat.x = 0), roughness / metalness
  * from the vertex (aMat.zw), and head / tail lights and lit windows glow at night (aMat.y).
  */
+/** Geometry builders by vehicle type. */
+export const VEHICLE_GEOMETRY = { car: carGeometry, van: vanGeometry };
+
 export function vehicleMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45 });
   mat.customProgramCacheKey = () => 'vehicle-v2';
