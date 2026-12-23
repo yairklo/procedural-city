@@ -1,0 +1,79 @@
+// Jerusalem limestone for version C and for the baked real-time set.
+// UV in metres. Style 0 sawn / fine dressed, 1 "tubza" (rough hammered boss with a smooth drafted margin), 2 paving slab.
+// Period > 0 makes every pattern repeat after that many metres (used by bake_stone.py).
+#define FR(x) ((x) - floor(x))
+float SS(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+float hs(float a, float b, float c) { return noise("cell", point(a + 0.5, b + 0.5, c + 0.5)); }
+float wrap_(float i, float n) { return n > 0.5 ? mod(i, n) : i; }
+// signed Perlin noise at f cycles per metre
+float N1(float u, float v, float fu, float fv, float sd, vector Per) {
+  if (Per[0] > 0) {
+    float ku = max(1.0, round(fu * Per[0])), kv = max(1.0, round(fv * Per[1]));
+    return pnoise("perlin", point(u / Per[0] * ku, v / Per[1] * kv, sd), point(ku, kv, 1024));
+  }
+  return noise("perlin", point(u * fu + sd * 7.7, v * fv - sd * 3.1, sd));
+}
+float FBM(float u, float v, float f, float sd, int oct, vector Per) {
+  float s = 0, a = 1, n = 0, q = f;
+  for (int i = 0; i < oct; i++) { s += a * N1(u, v, q, q, sd + i * 17, Per); n += a; a *= 0.55; q *= 2.03; if (Per[0] > 0) q = q / 2.03 * 2; }
+  return s / n;
+}
+shader jstone(vector UV = 0, vector Tint = vector(1, 1, 1), float Seed = 0, float Drip = 0, float Foot = 0, int Style = 0, vector Period = 0,
+  float Course = 0.3, float Len = 0.55, float Joint = 0.004, float Vary = 1, float Wear = 1, float Relief = 1,
+  output color Col = 0.5, output float Rough = 0.8, output float Height = 0, output float JointMask = 0, output float Id = 0) {
+  float pu = UV[0], pv = UV[1];
+  // hand-laid: courses and joints wander by a few millimetres
+  float wu = pu + 0.004 * Wear * N1(pu, pv, 6, 6, 1, Period), wv = pv + 0.004 * Wear * N1(pu, pv, 5, 5, 2, Period);
+  float nr = Period[1] > 0 ? round(Period[1] / Course) : 0, nc = Period[0] > 0 ? round(Period[0] / Len) : 0, L = Period[0] > 0 ? Period[0] / nc : Len;
+  float cv = wv / Course, row = floor(cv), rid = wrap_(row, nr) + floor(Seed * 97) * 31;
+  float cu = wu / L + hs(rid, 1, 3), i = floor(cu), f = cu - i, J = 0.6;
+  float j0 = J * (hs(wrap_(i, nc), rid, 5) - 0.5) + J * 0.5, j1 = J * (hs(wrap_(i + 1, nc), rid, 5) - 0.5) + J * 0.5, lo = j0, hi = 1 + j1;
+  if (f < j0) { hi = j0; i -= 1; lo = -1 + J * (hs(wrap_(i, nc), rid, 5) - 0.5) + J * 0.5; }
+  float id = wrap_(i, nc);
+  float r1 = hs(id, rid, 11), r2 = hs(id, rid, 12), r3 = hs(id, rid, 13), r4 = hs(id, rid, 14), r5 = hs(id, rid, 15);
+  float du = min(f - lo, hi - f) * L, dv = min(FR(cv), 1 - FR(cv)) * Course;
+  float side_u = (f - lo) * L - 0.5 * (hi - lo) * L, side_v = (FR(cv) - 0.5) * Course;
+  float R = 0.012 + 0.018 * Wear * r4, cx = max(R - du, 0), cy = max(R - dv, 0), d = (du < R && dv < R) ? R - hypot(cx, cy) : min(du, dv);
+  float chip = N1(pu, pv, 22, 22, 4 + r1 * 50 * (Period[0] > 0 ? 0 : 1), Period);
+  d -= Wear * (0.004 * max(chip, 0) + 0.012 * max(chip - 0.25, 0));
+  float bw = Style == 2 ? 0.010 : 0.007;
+  float face = SS(Joint * 0.6, Joint + bw, d); JointMask = 1 - SS(Joint * 0.8, Joint * 1.6 + 0.0015, d);
+  float sd = r3 * 40; vector Q = Period;
+  float f3 = FBM(pu, pv, 3.1, 20, 4, Q), f12 = FBM(pu, pv, 12, 21, 4, Q), f45 = FBM(pu, pv, 46, 22, 3, Q), pit = SS(0.28, 0.5, N1(pu, pv, 60, 60, 23, Q)) * SS(-0.1, 0.35, f3);
+  float h = 0, rough = 0.82;
+  if (Style == 1) {
+    float boss = SS(0.012, 0.045 + 0.02 * r2, d + 0.006 * chip), rid1 = 1 - abs(N1(pu, pv, 9, 9, 24, Q)) * 2, rid2 = 1 - abs(N1(pu, pv, 24, 24, 25, Q)) * 2;
+    h = face * 0.008 + boss * (0.004 + 0.010 * r5 + 0.010 * f12 + 0.007 * rid1 * (0.4 + r1) + 0.0045 * rid2) + face * 0.0012 * f45 - 0.003 * pit;
+    rough = 0.9;
+  } else if (Style == 0) {
+    float ang = r2 < 0.5 ? 0.6 : -0.7, comb = sin((pu * cos(ang) + pv * sin(ang)) * 6.2832 * 110) * (Period[0] > 0 ? 0 : 1);
+    h = face * 0.006 + face * (0.0022 * f12 + 0.0009 * f45 + 0.00025 * comb * SS(0.3, 0.6, r5)) - 0.003 * pit + 0.0025 * (r1 - 0.5) + (side_u * (r2 - 0.5) + side_v * (r3 - 0.5)) * 0.012;
+  } else {
+    h = face * 0.007 + face * (0.0016 * f3 + 0.0010 * f12 + 0.0004 * f45) - 0.002 * pit + 0.004 * (r1 - 0.5) + (side_u * (r2 - 0.5) + side_v * (r3 - 0.5)) * 0.016;
+    float worn = clamp(0.45 + 0.9 * f3 + 0.5 * (r4 - 0.5), 0, 1);
+    rough = mix(0.78, 0.42, worn);
+  }
+  // colour: a cream base with quiet gold, pink, grey and pale stones
+  color cream = color(0.735, 0.655, 0.535), c = cream;
+  if (r1 < 0.18) c = color(0.700, 0.570, 0.400); else if (r1 < 0.34) c = color(0.700, 0.580, 0.480); else if (r1 < 0.50) c = color(0.610, 0.575, 0.515); else if (r1 < 0.66) c = color(0.800, 0.745, 0.650);
+  c = mix(cream, c, 0.75 * Vary) * mix(1 - 0.16 * Vary, 1 + 0.10 * Vary, r2);
+  c *= 1 + 0.16 * f3 + 0.13 * f12 + 0.10 * f45;
+  float vein = SS(0.80, 0.98, 1 - abs(N1(pu, pv, 4.3, 7, 30, Q)) * 2) * SS(0.0, 0.4, N1(pu, pv, 1.4, 1.4, 31, Q));
+  c = mix(c, c * color(0.92, 0.72, 0.47), vein * 0.55 * Vary);
+  c = mix(c, c * color(0.95, 0.80, 0.60), SS(0.05, 0.5, FBM(pu, pv, 1.1, 33, 3, Q)) * 0.45 * Vary);
+  c *= 1 - 0.45 * pit;
+  if (Style == 1) c *= mix(0.86, 1.05, clamp(0.5 + (f12 + 0.6 * f45) * 1.2, 0, 1));
+  color mort = color(0.47, 0.415, 0.34) * (1 + 0.3 * f12);
+  c = mix(c, mort, JointMask * 0.9) * mix(0.80, 1, SS(0, 0.012, d));
+  // soot and rain: vertical runs below sills and cornices, splash and grime at the foot
+  float run = clamp(0.5 + 0.9 * N1(pu, pv, 5.5, 0.22, 40, Q) + 0.6 * N1(pu, pv, 17, 0.5, 41, Q), 0, 1), soot = clamp(Drip, 0, 1) * run;
+  c = mix(c, c * color(0.44, 0.41, 0.375), soot * 0.80);
+  float ft = clamp(Foot, 0, 1); ft = SS(0.15, 1.0, ft + 0.5 * f3 * ft + 0.15 * run * ft);
+  c = mix(c, c * color(0.50, 0.44, 0.36), ft * 0.75);
+  if (Style == 2) {
+    float spot = SS(0.72, 0.80, noise("uperlin", point(pu * 7.3, pv * 7.3, 5))) * 0.5, big = FBM(pu, pv, 0.35, 44, 4, Q), oil = SS(0.15, 0.5, FBM(pu, pv, 0.8, 45, 4, Q));
+    c *= 1 + 0.35 * big; c = mix(c, c * 0.62, oil * 0.55); c = mix(c, color(0.12, 0.11, 0.10), spot * 0.55);
+    rough = mix(rough, 0.62, oil * 0.5);
+  }
+  Col = max(c * (color)Tint, 0.01); Rough = clamp(rough + 0.08 * f12 + 0.1 * JointMask, 0.2, 1); Height = h * Relief; Id = r1;
+}

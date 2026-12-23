@@ -1,0 +1,102 @@
+// createStoneMaterial() of the game, day branch, ported line by line to OSL (version B).
+#include "game_common.h"
+shader game_stone(color Tint = 0.8, vector Facade = 0, float FacadeW = 0, vector Origin = 0, float FloorH = 3.2, string Atlas = "",
+  output color Col = 0, output float Rough = 0.85, output color Emit = 0, output normal Nrm = N) {
+  point P3 = game(P, Origin); vector n = normalize(gamev(vector(Ng)));
+  if (backfacing()) n = -n;
+  color dif = Tint; float seed = Facade[0]; float win = 0, rough = 0; float bx = 0, by = 0; color disp = 0;
+  vector T = vector(1, 0, 0);
+  if (n[1] > 0.97) {
+    float stain = cfbm(P3[0] * 0.35 + seed * 40, P3[2] * 0.35 + seed * 40);
+    float patchy = SS(0.7, 0.8, cnoise(P3[0] * 0.2 + seed * 13, P3[2] * 0.2 + seed * 13));
+    dif = mix(mix(color(0.42, 0.40, 0.36), color(0.5, 0.48, 0.43), stain), color(0.34, 0.33, 0.31), patchy * 0.35);
+    rough = 0.08;
+  } else if (n[1] > 0.25) {
+    vector th = normalize(vector(-n[2], 0, n[0]));
+    float u = P3[0] * th[0] + P3[2] * th[2], rows = P3[1] / 0.1, row = floor(rows), cu = u / 0.23 + 0.5 * mod(row, 2.0);
+    float fx = FR(cu), fy = FR(rows), aax = FW(cu) + 1e-4, aay = FW(rows) + 1e-4, fade = SS(0.3, 0.7, max(aax, aay));
+    float tone = h3(floor(cu), row, 13), lap = SS(0, 0.3 + aay, fy), barrel = 0.72 + 0.28 * sin(fx * 3.14159), weather = cfbm(P3[0] * 0.5 + 3, P3[2] * 0.5 + 3);
+    color base = dif * mix(0.8, 1.1, tone) * mix(0.8, 1.05, weather);
+    dif = mix(base * mix(0.5, 1.0, lap) * barrel, dif * 0.9, fade);
+    T = th; bx = cos(fx * 3.14159) * 0.35 * (1 - fade); by = (1 - lap) * 0.5 * (1 - fade); rough = -0.1;
+  } else if (n[1] > -0.5) {
+    T = normalize(vector(-n[2], 0, n[0]));
+    float u = P3[0] * T[0] + P3[2] * T[2], y = P3[1] - FacadeW;
+    float fStyle = floor(Facade[2] * 0.5 + 0.01);
+    int isOld = fStyle > 0.5 && fStyle < 1.5, isHist = fStyle > 1.5 && fStyle < 2.5, isDown = fStyle > 2.5;
+    float course = isOld ? 0.44 : 0.36, cy = P3[1] / course, row = floor(cy);
+    float blockLen = isOld ? 0.6 + 0.75 * h3(row, seed * 17, 2) : 0.55 + 0.4 * h3(row, seed * 17, 2);
+    float cu = u / blockLen + h3(row, 5, seed), sfx = FR(cu), sfy = FR(cy);
+    float sax = FW(u) / blockLen + 1e-4, say = FW(y) / course + 1e-4, stoneFade = SS(0.12, 0.4, max(sax, say));
+    float jx = (isOld ? 0.012 : 0.007) / blockLen, jy = (isOld ? 0.013 : 0.009) / course, bwx = (isOld ? 0.07 : 0.04) / blockLen, bwy = (isOld ? 0.07 : 0.04) / course;
+    float mortar = max(1 - SS(jx, jx + sax, min(sfx, 1 - sfx)), 1 - SS(jy, jy + say, min(sfy, 1 - sfy)));
+    float chx = floor(u * 24), chy = floor(y * 24);
+    bx = (-bevel(sfx, 1 - sfx, jx, bwx) * 0.7 + (h3(chx, chy, 1) - 0.5) * 0.22) * (1 - stoneFade);
+    by = (-bevel(sfy, 1 - sfy, jy, bwy) * 0.7 + (h3(chx, chy, 2) - 0.5) * 0.22) * (1 - stoneFade);
+    float tone = h3(floor(cu), row, seed * 31), patina = cfbm(u * 0.15 + seed * 11, y * 0.25 + seed * 11);
+    color base = dif * (isOld ? mix(0.8, 1.02, patina) * color(1, 0.98, 0.95) : color(mix(0.9, 1.04, patina)));
+    color stone = base * (isOld ? mix(0.8, 1.1, tone) : mix(0.88, 1.08, tone));
+    float grain = cnoise(u * 29, y * 29), erosion = cfbm(u * 3.1 + seed, y * 3.1 + seed);
+    stone *= 0.84 + 0.27 * erosion + 0.15 * grain;
+    stone *= mix(color(0.66, 0.58, 0.45), color(1), SS(0, 0.94, y + erosion * 0.48));
+    stone = mix(stone, base * color(0.61, 0.55, 0.47), mortar);
+    bx *= 0.38; by *= 0.38;
+    dif = mix(stone, base * 0.98, stoneFade) * mix(0.8, 1.0, SS(0, 1.3, y));
+    rough = mortar * 0.1;
+    float density = Facade[1];
+    int shopFloor = Facade[2] - fStyle * 2 > 0.5 && y < FloorH * 1.05;
+    if (density > 0 && shopFloor) {
+      float sb = isOld ? 3.2 : isDown ? 4.8 : 4.2, su = u / sb, sid = floor(su), spx = (FR(su) - 0.5) * sb, aam = FW(u) + 1e-4;
+      float hx = isOld ? 1.1 : isDown ? 2.0 : 1.55, hy = isOld ? 1.3 : isDown ? 1.25 : 1.15, pSy = y - (isOld ? 1.3 : 1.45);
+      float qx = abs(spx) - hx, qy = abs(pSy) - hy, dS = hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0);
+      if (isOld && pSy > hy - hx) dS = hypot(spx, pSy - (hy - hx)) - hx;
+      float front = 1 - SS(-aam, aam, dS), surround = (1 - SS(-aam, aam, dS - (isOld ? 0.2 : 0.15))) - front;
+      float sign_ = isOld ? 0 : cbox(spx, y - 2.95, isDown ? 2.2 : 1.75, isDown ? 0.3 : 0.22, aam);
+      float hh = h3(sid, seed, 4), shut = STEP(isDown ? 0.92 : 0.72, h3(sid, seed, 5));
+      float lx = 0.5 * spx / hx + 0.5, ly = -0.5 * pSy / hy + 0.5, tx = mod(floor(hh * 8), 4), ty = floor(hh * 2);
+      float ux = 0.012 + clamp(lx, 0, 1) * 0.976, uy = 0.155 + clamp(ly, 0, 1) * 0.835;
+      if (sign_ > 0.5) {
+        ux = 0.01 + clamp(0.5 - spx / (isDown ? 4.4 : 3.5), 0, 1) * 0.98; uy = 0.012 + clamp(0.5 - (y - 2.95) / (isDown ? 0.6 : 0.44), 0, 1) * 0.116;
+      }
+      float X = (tx + ux) * 0.25, Y = (ty + uy) * 0.25 + 0.5 * shut;   // OSL reads v from the top
+      color dsp = texture(Atlas, X, Y, 0, 0, 0, 0);
+      dsp = pow((dsp + 0.055) / 1.055, 2.4);
+      float vis = 1 - SS(0.09, 0.32, aam), joint = y * 2.9, seam = SS(0.425, 0.5, abs(FR(joint) - 0.5)) * vis;
+      dif = mix(dif, base * mix(0.92, 1.22, h3(floor(joint), sid, seed)) * (1 - 0.49 * seam), max(0, surround));
+      float recess = SS(-0.16, 0, dS);
+      dif = mix(dif, mix(color(0.092, 0.068, 0.048), dsp, vis) * (1 - 0.74 * recess), max(front, sign_));
+      bx *= 1 - max(front, sign_); by *= 1 - max(front, sign_);
+      win = front * (1 - shut) * 0.4;
+      disp = dsp * vis * (front * (1 - shut) * 0.58 + sign_ * 0.3);
+    } else if (density > 0) {
+      float bay = isOld ? 5.2 : isHist ? mix(4.2, 3.4, density) : isDown ? 3.5 : mix(4.4, 3.2, density);
+      float cx = u / bay, cyy = y / FloorH, idx = floor(cx), idy = floor(cyy), fx = FR(cx) - 0.5, fy = FR(cyy) - 0.5;
+      float aax = FW(cx) + 1e-4, aay = FW(cyy) + 1e-4, aam = max(aax * bay, aay * FloorH), pmx = fx * bay, pmy = (fy + 0.04) * FloorH;
+      float hx = isOld ? 0.36 : isHist ? 0.46 : isDown ? 0.8 : 0.55, hy = isOld ? 0.62 : isHist ? 0.98 : isDown ? 0.88 : 0.8;
+      int arched = isOld || (isHist && h3(seed, 3, 9) > 0.4) || (!isDown && !isHist && h3(seed, 3, 9) > 0.55);
+      float qx = abs(pmx) - hx, qy = abs(pmy) - hy, d = hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0), springY = hy - hx;
+      if (arched && pmy > springY) d = hypot(pmx, pmy - springY) - hx;
+      float present = STEP(isOld ? 0.5 : 0.1, h3(idx, idy, seed * 7));
+      float opening = (1 - SS(-aam, aam, d)) * present, surround = (1 - SS(-aam, aam, d - 0.1)) * present - opening;
+      float sill = cbox(pmx, pmy + hy + 0.05, hx + 0.12, 0.05, aam) * present, sh = h3(seed, 8, 1);
+      int hasSh = isHist || (!isOld && !isDown && sh > 0.4 && !arched);
+      color shc = isHist ? (sh > 0.75 ? color(0.1, 0.26, 0.16) : sh > 0.5 ? color(0.12, 0.25, 0.38) : sh > 0.25 ? color(0.1, 0.33, 0.33) : color(0.26, 0.15, 0.08))
+        : sh > 0.8 ? color(0.1, 0.2, 0.13) : sh > 0.62 ? color(0.13, 0.2, 0.28) : color(0.22, 0.13, 0.07);
+      float louver = 0.75 + 0.25 * STEP(0.4, FR(pmy * 14)), closed = hasSh ? STEP(h3(idx, idy, seed + 2), 0.25) : 0;
+      float leaves = hasSh ? cbox(abs(pmx) - hx * 1.5 - 0.12, pmy, hx * 0.5, hy, aam) * present * (1 - closed) : 0;
+      float reveal = max(SS(hy - 0.3, hy, pmy), SS(hx - 0.2, hx, -pmx)), curtain = STEP(0.8, h3(idx, idy, seed + 9));
+      color glass = mix(color(0.035, 0.04, 0.045), color(0.3, 0.26, 0.2), curtain) * mix(1, 0.45, reveal);
+      float fade = SS(0.25, 0.6, max(aax, aay)), avg = (2 * hx / bay) * (2 * hy / FloorH) * 0.9;
+      dif = mix(dif, dif * 1.06, (surround + sill) * (1 - fade));
+      dif = mix(dif, shc * louver, leaves * (1 - fade));
+      float bars = 1 - SS(0.018, 0.035 + aam, min(abs(pmx), abs(pmy - 0.19))), frame = max(bars, SS(-0.078, -0.04, d)) * (1 - SS(0.04, 0.17, aam));
+      // The game adds a painted blue "sky reflection" to the glass here; Cycles reflects the real street and sky instead.
+      glass = mix(glass, color(0.021, 0.018, 0.014), frame);
+      float cover = mix(opening, avg, fade);
+      dif = mix(dif, mix(mix(glass, shc * louver, closed), glass, fade), cover);
+      win = cover * (1 - closed); bx *= 1 - max(opening, leaves); by *= 1 - max(opening, leaves);
+    }
+  }
+  Col = dif; Rough = mix(clamp(0.85 + rough, 0, 1), 0.12, win); Emit = disp;
+  Nrm = normalize(N + framev(T) * bx + vector(0, 0, 1) * by);
+}
