@@ -39,7 +39,7 @@ Ryzen 7 7730U, CPU only, 6 threads, Blender 4.5.10, other agents working at the 
 
 | Image | Size | Max samples | Render time | Triangles (as rendered / unique) |
 |---|---|---|---|---|
-| B | 1600x900 | @BSPP@ | @BTIME@ | 334,915 / 334,915 |
+| B | 1600x900 | 128, threshold 0.02 | 449 s | 334,915 / 334,915 |
 | C | 1600x900 | 112, threshold 0.025 | 831 s | 2,837,814 / 2,171,610 |
 | C round 4 preview | 960x540 | 40 | 216 s | 2,800,766 / 2,134,562 |
 
