@@ -1,69 +1,42 @@
-// Sun, sky and ambient light: a golden-hour Mediterranean look.
+// Sun, sky and ambient light: late afternoon over Jerusalem.
 //
-// - Physical sky (three's Sky addon) that also feeds the image-based ambient light.
-// - Low golden-hour sun from the west-south-west (~32° elevation, #FFDDB0), with Cascaded Shadow
-//   Maps: crisp shadows next to the camera, progressively softer (lower texel density)
-//   with distance, out to `shadowFar`.
-// - Hemisphere fill: soft azure sky (#87CEEB) over a warm limestone bounce (#D2B48C).
+// - Low warm sun from the west-south-west with Cascaded Shadow Maps: crisp shadows next to the
+//   camera, softer (lower texel density) with distance, out to the quality level's `shadowFar`. Far cascades are
+//   redrawn less often than near ones.
+// - Sky, haze and image-based ambient light from one model (atmosphere.js). The ambient light
+//   includes the warm bounce from sunlit stone, so shadows stay neutral instead of blue.
 // - A day <-> night blend (N key in the demo).
 
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { CSM } from 'three/addons/csm/CSM.js';
+import { SUN, sunDirection } from './sun.js';
+import { SKY, createEnvironment, createSky, installHaze } from './atmosphere.js';
 
-export const SUN = Object.freeze({ elevationDeg: 32, azimuthDeg: 250 }); // azimuth: clockwise from north
+export { SUN, sunDirection };
 
-/** Unit vector toward the sun (+X east, -Z north). */
-export function sunDirection({ elevationDeg, azimuthDeg } = SUN) {
-  const el = THREE.MathUtils.degToRad(elevationDeg), az = THREE.MathUtils.degToRad(azimuthDeg);
-  return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
-}
+installHaze(sunDirection()); // before any material compiles
 
+const rgb = (a) => new THREE.Color().setRGB(...a); // linear
 const LOOK = {
+  // haze: density per metre near the ground; glow: gold toward the sun (see atmosphere.js)
   day: {
-    background: new THREE.Color(0x9fc3dc), fog: new THREE.Color(0xdccfb8), fogNear: 300, fogFar: 3000,
-    hemiSky: new THREE.Color(0x87ceeb), hemiGround: new THREE.Color(0xd2b48c), hemi: 0.68,
-    sun: new THREE.Color(0xffddb0), sunIntensity: 3.8, env: 0.31, exposure: 0.78,
+    fog: rgb(SKY.hazeDay), haze: 0.00036, glow: 1,
+    hemiSky: new THREE.Color(0xbfd3e6), hemiGround: new THREE.Color(0xe0bd8c), hemi: 0.12,
+    sun: new THREE.Color(0xffd9a3), sunIntensity: 4.3, env: 0.92, exposure: 1.0,
   },
   night: {
-    // Moonlight from above, warm light-pollution bounce from below, orange-brown city haze.
-    background: new THREE.Color(0x0a0c14), fog: new THREE.Color(0x1f1710), fogNear: 250, fogFar: 3000,
-    hemiSky: new THREE.Color(0x3a4a78), hemiGround: new THREE.Color(0x5a3c20), hemi: 0.3,
-    sun: new THREE.Color(0xa8bcff), sunIntensity: 0.32, env: 0.07, exposure: 1.15,
+    // Moonlight from above, warm bounce of the street lamps from below.
+    fog: rgb(SKY.hazeNight), haze: 0.0003, glow: 0,
+    hemiSky: new THREE.Color(0x3d5284), hemiGround: new THREE.Color(0x5e4229), hemi: 0.34,
+    sun: new THREE.Color(0xa8bcff), sunIntensity: 0.34, env: 0.04, exposure: 1.25,
   },
 };
 
-export function createLighting({ renderer, scene, camera, shadowFar = 700 }) {
+export function createLighting({ renderer, scene, camera, quality }) {
   const dir = sunDirection();
-
-  // Sky dome: follows the camera and is drawn first, behind everything.
-  const sky = new Sky();
-  sky.scale.setScalar(1000);
-  sky.frustumCulled = false;
-  sky.renderOrder = -1000;
-  sky.material.depthTest = false;
-  sky.material.depthWrite = false;
-  const su = sky.material.uniforms;
-  su.turbidity.value = 6.5; // dusty late-afternoon haze
-  su.rayleigh.value = 1.0;
-  su.mieCoefficient.value = 0.004;
-  su.mieDirectionalG.value = 0.82;
-  su.sunPosition.value.copy(dir);
+  const { mesh: sky, uniforms: skyUniforms } = createSky(dir);
   scene.add(sky);
-
-  // Image-based ambient light from the same sky.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  const envSky = new Sky();
-  envSky.scale.setScalar(1000);
-  Object.assign(envSky.material.uniforms.sunPosition.value, dir);
-  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky.material.uniforms[k].value = su[k].value;
-  envScene.add(envSky);
-  const envTarget = pmrem.fromScene(envScene, 0, 1, 2000);
-  scene.environment = envTarget.texture;
-  envSky.geometry.dispose();
-  envSky.material.dispose();
-  pmrem.dispose();
+  scene.environment = createEnvironment(renderer, dir);
 
   const hemi = new THREE.HemisphereLight(LOOK.day.hemiSky, LOOK.day.hemiGround, LOOK.day.hemi);
   scene.add(hemi);
@@ -71,10 +44,10 @@ export function createLighting({ renderer, scene, camera, shadowFar = 700 }) {
   const csm = new CSM({
     camera,
     parent: scene,
-    cascades: 4,
-    maxFar: shadowFar,
+    cascades: quality.cascades,
+    maxFar: quality.shadowFar,
     mode: 'practical',
-    shadowMapSize: 2048,
+    shadowMapSize: quality.shadowMap,
     lightDirection: dir.clone().negate(),
     lightIntensity: LOOK.day.sunIntensity,
     lightNear: 1,
@@ -90,8 +63,25 @@ export function createLighting({ renderer, scene, camera, shadowFar = 700 }) {
 
   csm.updateFrustums();
 
-  scene.fog = new THREE.Fog(LOOK.day.fog.clone(), LOOK.day.fogNear, LOOK.day.fogFar);
-  scene.background = LOOK.day.background.clone();
+  scene.fog = new THREE.Fog(LOOK.day.fog.clone(), LOOK.day.haze, LOOK.day.glow);
+
+  // Shadow refresh: the two near cascades every frame; the far ones in turn, or at once when the
+  // view has moved enough for a stale cascade to show.
+  const lastView = csm.lights.map(() => ({ p: new THREE.Vector3(Infinity, 0, 0), q: new THREE.Quaternion(), frame: -1e9 }));
+  let frame = 0;
+  const refreshShadows = () => {
+    frame++;
+    csm.lights.forEach((light, i) => {
+      if (i < 2) return;
+      const v = lastView[i], every = i === 2 ? 3 : 6;
+      const turned = 1 - Math.abs(v.q.dot(camera.quaternion)) > 4e-4; // about 3 degrees
+      const moved = v.p.distanceToSquared(camera.position) > (i === 2 ? 4 : 64);
+      const due = turned || moved || frame - v.frame >= every;
+      light.shadow.autoUpdate = false;
+      light.shadow.needsUpdate = due;
+      if (due) { v.p.copy(camera.position); v.q.copy(camera.quaternion); v.frame = frame; }
+    });
+  };
 
   const patched = new WeakSet();
   return {
@@ -146,11 +136,10 @@ export function createLighting({ renderer, scene, camera, shadowFar = 700 }) {
     /** 0 = day, 1 = night. */
     setNight(t) {
       const a = LOOK.day, b = LOOK.night;
-      sky.visible = t < 0.999; // the night dome (surroundings.js) fades in over it
-      scene.background.lerpColors(a.background, b.background, t);
+      skyUniforms.uNight.value = t;
       scene.fog.color.lerpColors(a.fog, b.fog, t);
-      scene.fog.near = THREE.MathUtils.lerp(a.fogNear, b.fogNear, t);
-      scene.fog.far = THREE.MathUtils.lerp(a.fogFar, b.fogFar, t);
+      scene.fog.near = THREE.MathUtils.lerp(a.haze, b.haze, t);
+      scene.fog.far = THREE.MathUtils.lerp(a.glow, b.glow, t);
       hemi.color.lerpColors(a.hemiSky, b.hemiSky, t);
       hemi.groundColor.lerpColors(a.hemiGround, b.hemiGround, t);
       hemi.intensity = THREE.MathUtils.lerp(a.hemi, b.hemi, t);
@@ -164,9 +153,9 @@ export function createLighting({ renderer, scene, camera, shadowFar = 700 }) {
 
     /** Call once per frame after the camera moved. */
     update() {
-      sky.position.copy(camera.position);
-      sky.updateMatrixWorld();
+      skyUniforms.uSkyTime.value = performance.now() / 1000;
       csm.update();
+      refreshShadows();
     },
 
     onResize() {

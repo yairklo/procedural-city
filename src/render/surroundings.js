@@ -3,11 +3,11 @@
 // - A distant skyline ring (~1.8 km out): hills covered with low buildings, drawn as one
 //   procedural cylinder. By day it is a hazy ridge; by night a dark silhouette with scattered
 //   warm windows and an orange street-light glow along its base.
-// - A night sky dome: light-polluted orange-brown horizon fading to deep navy, a few stars.
-//
-// Two draw calls in total. Both are fully procedural (no textures).
+// One draw call, fully procedural. (The night sky is part of the sky dome, see atmosphere.js.)
 
 import * as THREE from 'three';
+import { sunDirection } from './sun.js';
+import { SKY } from './atmosphere.js';
 
 const GLSL_HASH = /* glsl */ `
 float sHash(vec2 p) {
@@ -32,6 +32,8 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
     uNight: { value: 0 },
     uFogColor: { value: scene.fog?.color ?? new THREE.Color(0xd4cbbb) },
     uRadius: { value: radius },
+    uSun: { value: sunDirection() },
+    uSunHaze: { value: new THREE.Vector3(...SKY.sunHaze) },
   };
 
   // --- Skyline ring ---------------------------------------------------------------------
@@ -49,6 +51,7 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
       uniform float uNight;
       uniform vec3 uFogColor;
       uniform float uRadius;
+      uniform vec3 uSun, uSunHaze;
       varying vec3 vLocal;
       ${GLSL_HASH}
       void main() {
@@ -78,7 +81,10 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
         streets *= 0.6 + 0.4 * sNoise(s / 40.0);
 
         vec3 dayStone = building ? vec3(0.62, 0.56, 0.47) * mix(0.85, 1.05, hb) : vec3(0.42, 0.4, 0.3);
-        vec3 day = mix(dayStone, uFogColor, 0.72);
+        // Haze like everywhere else (atmosphere.js): gold toward the sun.
+        float s1 = max(dot(normalize(vec3(vLocal.x, 60.0, vLocal.z)), uSun), 0.0);
+        vec3 haze = mix(uFogColor, uSunHaze, min(0.32 * pow(s1, 3.0) + 0.68 * pow(s1, 14.0), 0.92));
+        vec3 day = mix(dayStone, haze, 0.8);
         vec3 night = vec3(0.012, 0.012, 0.018)
           + windows * vec3(1.0, 0.62, 0.3) * 1.3
           + streets * vec3(0.9, 0.45, 0.16) * 0.35;
@@ -91,48 +97,6 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
   ring.frustumCulled = false;
   scene.add(ring);
 
-  // --- Night sky dome -------------------------------------------------------------------
-  const domeMat = new THREE.ShaderMaterial({
-    uniforms,
-    side: THREE.BackSide,
-    // Opaque render list (so renderOrder puts it before the city), but alpha-blended over the day sky.
-    transparent: false,
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.SrcAlphaFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
-    depthTest: false,
-    depthWrite: false,
-    vertexShader: /* glsl */ `
-      varying vec3 vDir;
-      void main() {
-        vDir = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uNight;
-      varying vec3 vDir;
-      ${GLSL_HASH}
-      void main() {
-        vec3 d = normalize(vDir);
-        float h = d.y;
-        // Light pollution: warm glow low on the horizon, deep navy overhead.
-        vec3 horizon = vec3(0.16, 0.085, 0.04);
-        vec3 zenith = vec3(0.008, 0.012, 0.03);
-        vec3 col = mix(horizon, zenith, smoothstep(-0.03, 0.45, h));
-        col += vec3(0.05, 0.025, 0.01) * exp(-abs(h) * 18.0);
-        // A few stars, washed out near the horizon.
-        vec2 g = floor(vec2(atan(d.z, d.x) * 180.0, h * 360.0));
-        float star = step(0.9975, sHash(g)) * smoothstep(0.15, 0.5, h);
-        col += vec3(0.6, 0.62, 0.7) * star * sHash(g + 3.0);
-        gl_FragColor = vec4(col, uNight);
-      }`,
-  });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), domeMat);
-  dome.name = 'NightSky';
-  dome.renderOrder = -999; // after the day sky (-1000), before everything else
-  dome.frustumCulled = false;
-  scene.add(dome);
-
   return {
     uniforms,
     /** Puts the skyline's base at the surrounding terrain level. */
@@ -141,22 +105,17 @@ export function createSurroundings({ scene, center = new THREE.Vector3(), radius
     },
     setNight(t) {
       uniforms.uNight.value = t;
-      dome.visible = t > 0.001;
     },
     update(camera) {
-      dome.position.copy(camera.position);
-      dome.updateMatrixWorld();
       if (followCamera) {
         ring.position.x = camera.position.x;
         ring.position.z = camera.position.z;
       }
     },
     dispose() {
-      scene.remove(ring, dome);
+      scene.remove(ring);
       ringGeo.dispose();
       ringMat.dispose();
-      dome.geometry.dispose();
-      domeMat.dispose();
     },
   };
 }

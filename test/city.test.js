@@ -111,7 +111,8 @@ test('extrusion: walls face outward, roof faces up, triangle winding matches nor
     const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
     const face = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
     assert.ok(face[0] * n[0] + face[1] * n[1] + face[2] * n[2] > 0, 'front face matches normal');
-    if (Math.abs(n[1]) < 0.5) {
+    // The parapet's inner faces look onto the roof; every other upright face looks outward.
+    if (Math.abs(n[1]) < 0.5 && Math.min(ay, by, cy) < b.height - 0.01) {
       walls++;
       const mx = (ax + bx + cx) / 3 + n[0] * 0.05, mz = (az + bz + cz) / 3 + n[2] * 0.05;
       assert.ok(!pointInRings(b.rings, mx, mz), 'wall normal points out of the solid');

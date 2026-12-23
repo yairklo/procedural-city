@@ -4,6 +4,7 @@ import { TileWorld } from './world/TileWorld.js';
 import { WorkerCellBackend } from './world/cellBackends.js';
 import { createLighting, sunDirection } from './render/lighting.js';
 import { createPostProcessing } from './render/postprocessing.js';
+import { createAdaptiveResolution, cycleQuality, loadQuality } from './render/quality.js';
 import { createSurroundings } from './render/surroundings.js';
 import { createBenchmark, formatBenchmark } from './debug/benchmark.js';
 import { PlayerController } from './player/PlayerController.js';
@@ -32,11 +33,14 @@ import './style.css';
 const container = document.getElementById('app');
 const hud = document.getElementById('hud');
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// No canvas antialiasing: the scene is drawn into a multisampled target (postprocessing.js),
+// which also does the tone mapping.
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+const quality = loadQuality(renderer);
+const pixelRatio = () => Math.min(window.devicePixelRatio, quality.pixelRatio);
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.82;
+renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.info.autoReset = false; // count every pass of a frame (shadows, AO, post)
@@ -49,12 +53,15 @@ const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerH
 // Lighting + day / night
 // ------------------------------------------------------------------------------------------------
 
-const lighting = createLighting({ renderer, scene, camera });
-const post = createPostProcessing(renderer, scene, camera);
+const lighting = createLighting({ renderer, scene, camera, quality });
+const post = createPostProcessing(renderer, scene, camera, { quality, sunDirection: sunDirection() });
+const adaptive = createAdaptiveResolution(quality, (scale) => {
+  renderer.setPixelRatio(pixelRatio() * scale);
+  post.setSize();
+});
 const surroundings = createSurroundings({ scene });
 const dust = new DustMotes({ sunDirection: sunDirection() });
 scene.add(dust.object3D);
-post.noAO.push(dust.object3D);
 
 let night = 0;
 let nightTarget = 0;
@@ -111,6 +118,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyL') landmarkLayer?.setFestival?.(!landmarkLayer.festival); // ceremonial lighting on the walls
   if (e.code === 'KeyN') nightTarget = nightTarget > 0.5 ? 0 : 1;
   if (e.code === 'KeyR' && !freeCam.enabled) respawn();
+  if (e.code === 'KeyO') cycleQuality(quality);
   if (e.code === 'KeyP') post.enabled = !post.enabled;
   if (e.code === 'KeyE' && !freeCam.enabled) boostQueued = true; // debug super-jump to reach rooftops
   if (e.code === 'KeyH') showHelp = !showHelp;
@@ -240,10 +248,10 @@ async function loadWorld() {
     manifest, dem, legacy, loadTile: (file) => getJson(`${DATA}tiles/${file}`), backend,
     // Buildings the landmark models replace are not generated from the map data.
     // Inside the Old City, buildings without a mapped height are low-rise (2-3 storeys).
-    options: landmarks || hinnom || sites ? { city: {
+    options: { ...quality.world, ...(landmarks || hinnom || sites ? { city: {
       excludeBuildings: [...(landmarks?.replaces ?? []), ...(hinnom?.replaces ?? []), ...(sites?.replaces ?? [])],
       lowRiseAreas: [...(landmarks ? lowRiseAreas(landmarks) : []), ...(hinnom?.lowRise ?? []), ...(sites?.lowRise ?? [])],
-    } } : {},
+    } } : {}) },
   });
   scene.add(world.group);
   if (landmarks) {
@@ -343,7 +351,7 @@ async function loadWorld() {
     landmarks: landmarkLayer,
     hinnom: hinnomLayer,
     sites: sitesLayer,
-    THREE, camera, playerCamera, player, proxy, character, scene, renderer, lighting, post, world, pedestrians, traffic, freeCam, wind,
+    THREE, camera, playerCamera, player, proxy, character, scene, renderer, lighting, post, quality, world, pedestrians, traffic, freeCam, wind,
     setNight: (v) => { night = nightTarget = v; applyLook(v); },
   };
   console.info('[world]', world.stats(), `legacy: ${world.legacy ? `${world.legacy.kept} features kept, ${world.legacy.skipped} superseded by tiles` : 'none'}`);
@@ -446,7 +454,7 @@ function updateHud(dt) {
     (touched ? `<span class="dim">touching</span> ${touched.name ?? touched.address ?? touched.id} · ${touched.heightAboveGround.toFixed(1)} m (${touched.heightSource})\n` : '') +
     (showHelp
       ? `<span class="dim">WASD move · Shift run · Space jump (hold: higher) · hold Space in the air: glide (W dive · S climb · A/D or mouse steer) · ` +
-        `${locked ? 'Esc frees the mouse' : 'click: mouse look'} · wheel zoom · E boost · N night · L ceremonial lights · C free cam (Q/E down/up) · M mute · B stats · P post-fx ${post.enabled ? 'on' : 'off'} · R respawn · H hide</span>\n`
+        `${locked ? 'Esc frees the mouse' : 'click: mouse look'} · wheel zoom · E boost · N night · L ceremonial lights · C free cam (Q/E down/up) · M mute · B stats · P post-fx ${post.enabled ? 'on' : 'off'} · O quality: ${quality.name} · R respawn · H hide</span>\n`
       : `<span class="dim">H: controls</span>\n`) +
     (() => { const w = world.stats(); return `<span class="dim">tiles ${w.levels.near} near · ${w.levels.medium} medium · ${w.levels.far} far · ${w.colliders} colliders${w.loading ? ` · loading ${w.loading}` : ''}</span>\n`; })() +
     `<span class="dim">${world.attribution}</span>`;
@@ -460,9 +468,9 @@ function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(pixelRatio() * adaptive.scale);
   renderer.setSize(w, h);
-  post.setSize(w, h);
+  post.setSize();
   lighting.onResize();
 }
 window.addEventListener('resize', onResize);
@@ -473,6 +481,7 @@ const timer = new THREE.Clock();
 const params = new URLSearchParams(window.location.search);
 const benchControls = { enabled: true }; // the benchmark flies the camera itself
 const bench = params.has('bench') ? createBenchmark({ camera, controls: benchControls, renderer }) : null;
+const capture = params.has('capture'); // fixed resolution for screenshots
 if (params.has('night')) night = nightTarget = 1;
 
 applyLook(night);
@@ -516,20 +525,8 @@ renderer.setAnimationLoop(() => {
   dust.update(camera, timer.elapsedTime, renderer.getPixelRatio());
   landmarkLayer?.update?.(timer.elapsedTime); // Chords Bridge light show, festival projections
   renderer.info.reset();
-  // Contact shading operates on 1.6 m neighbourhoods. Keep distant tiles
-  // in the colour pass, but avoid a second full city render for their AO.
-  const permanent = post.noAO.length;
-  if(world && post.enabled){
-    for(const cell of world.cells.values()){
-      const r=cell.rect, p=camera.position;
-      const dx=Math.max(0,r.minX-p.x,p.x-r.maxX);
-      const dz=Math.max(0,r.minZ-p.z,p.z-r.maxZ);
-      if(dx*dx+dz*dz < 180*180) continue;
-      if(cell.view) post.noAO.push(cell.view.group);
-      if(cell.ground) post.noAO.push(cell.ground);
-    }
-  }
-  try { post.render(dt); } finally { post.noAO.length=permanent; }
+  post.render(dt);
+  if (!capture && !bench) adaptive.update(rawDt);
   if (world && player) {
     benchHud.update(rawDt, () => {
       const info = renderer.info.render;
