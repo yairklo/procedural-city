@@ -329,7 +329,7 @@ export function createStreetPropMaterial(uniforms) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = vSurf.y;')
       .replace('#include <emissivemap_fragment>', [
         '#include <emissivemap_fragment>',
-        '  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * (0.15 + 3.0 * uNight);',
+        '  totalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * vGlow * (0.15 + 1.9 * uNight);',
         '  // Foliage lets some daylight through: shaded leaves keep a little of their colour',
         '  // instead of going flat black (a cheap stand-in for subsurface scattering).',
         '  totalEmissiveRadiance += diffuseColor.rgb * vSurf.z * 0.14 * (1.0 - 0.85 * uNight);',

@@ -49,9 +49,9 @@ export function pointedArch(sL, sR, ys, k = 8) {
 export const archRise = (w) => Math.sqrt((0.8 * w) ** 2 - (0.3 * w) ** 2);
 
 /** Outline (counter-clockwise, y up) of a pointed-arch opening w wide, apex at `apex`. */
-export function archOutline(w, apex) {
+export function archOutline(w, apex, k = 8) {
   const ys = apex - archRise(w);
-  const arc = pointedArch(-w / 2, w / 2, ys).reverse();
+  const arc = pointedArch(-w / 2, w / 2, ys, k).reverse();
   return [[-w / 2, 0], [w / 2, 0], [w / 2, ys], ...arc, [-w / 2, ys]];
 }
 
@@ -85,10 +85,25 @@ export function createKit(m, { addBox, quadBox }) {
     }
   };
 
-  /** Dark pointed-arch opening drawn 2 cm in front of a face. */
+  /** Pointed-arch window: dark leaded glass in a moulded stone surround that stands proud of the
+   *  wall and shades it. Leaves the mesher's paint as it found it. */
   const window_ = (cx, y0, cz, ux, uz, nx, nz, w, apex) => {
-    m.paint(C.opening, 1, 1, STYLE.plain);
-    face(archOutline(w, apex), cx + nx * 0.02, y0, cz + nz * 0.02, ux, uz, nx, nz);
+    const { color, style } = m, small = w < 1.2, k = small ? 4 : 8;
+    const inner = archOutline(w, apex, k), t = Math.min(0.24, 0.08 + w * 0.09), d = 0.06 + t * 0.35;
+    const outer = archOutline(w + 2 * t, apex + t * 1.4, k);
+    m.paint(C.opening, 1, 1, STYLE.window);
+    face(inner, cx + nx * 0.02, y0, cz + nz * 0.02, ux, uz, nx, nz);
+    m.paint(0xe0d5bf, 3, 0.45, STYLE.ashlar);
+    const P = ([s, y], o) => [cx + ux * s + nx * o, y0 + y, cz + uz * s + nz * o];
+    for (let i = 1; i < inner.length; i++) { // open at the foot: the sill closes it
+      const j = (i + 1) % inner.length, a = inner[i], b = inner[j], A = outer[i], B = outer[j];
+      m.quad(P(a, d), P(b, d), P(B, d), P(A, d), [nx, 0, nz]);
+      const ds = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(ds, dy) || 1, es = -dy / l, ey = ds / l;
+      m.quad(P(a, 0), P(b, 0), P(b, d), P(a, d), [ux * es, ey, uz * es]); // reveal, facing the glass
+      if (!small) m.quad(P(A, 0), P(B, 0), P(B, d), P(A, d), [-ux * es, -ey, -uz * es]);
+    }
+    if (!small && apex < 3.5) m.orientedBox(cx + nx * d * 0.6, cz + nz * d * 0.6, ux, uz, w / 2 + t + 0.05, d * 0.75, y0 - 0.12, y0);
+    m.color = color; m.style = style;
   };
 
   /** Surface of revolution: profile [[r, y], ...] from bottom to top around (cx, cz). */
